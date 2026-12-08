@@ -7,7 +7,7 @@
       rater_ph: "请输入被试 ID",
       intro_h: "怎么评",
       intro_p1:
-        "共 50 条试次，每条随机 3 个模型输出，合计 150 段。每段听「输入+输出」完整音频，再打 5 题。",
+        "共 75 段模型输出（来自 43 条试次，系统名已隐藏）。每段听「输入+输出」完整音频，再打 5 题。",
       intro_p2: "前 4 题：0 / 0.5 / 1 · 第 5 题（是否合格）：0 / 1。模型名称已隐藏。",
       crit_h: "五道题分别看什么",
       start: "开始评测",
@@ -42,7 +42,7 @@
       rater_ph: "Enter rater ID",
       intro_h: "How to rate",
       intro_p1:
-        "50 trials × 3 random models = 150 clips. Listen to the full input+output mix, then answer 5 questions.",
+        "75 model-output clips from 43 trials (system names hidden). Listen to the full input+output mix, then answer 5 questions.",
       intro_p2: "Q1–Q4: 0 / 0.5 / 1 · Q5 (overall pass): 0 / 1. Model names are hidden.",
       crit_h: "What the 5 questions mean",
       start: "Start",
