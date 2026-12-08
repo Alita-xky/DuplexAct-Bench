@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Model Output · Content Study</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="title" data-i18n="brand">全双工语音交互 · 模型输出内容评测</div>
+      <div class="sub" data-i18n="subtitle">听完整交互 · 按论文 Content 四维 + 是否合格打分</div>
+    </div>
+    <div class="controls">
+      <label class="lang">
+        <span data-i18n="lang">语言</span>
+        <select id="langSelect">
+          <option value="zh">中文</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <input id="raterId" type="text" placeholder="Rater ID" data-i18n-placeholder="rater_ph" />
+    </div>
+  </header>
+
+  <main>
+    <section id="intro" class="card">
+      <h1 data-i18n="intro_h">怎么评</h1>
+      <p data-i18n="intro_p1">共 50 条试次，每条随机 3 个模型输出，合计 150 段。每段听「输入+输出」完整音频，再打 5 题。</p>
+      <p data-i18n="intro_p2">前 4 题：0 / 0.5 / 1 · 第 5 题（是否合格）：0 / 1。模型名称已隐藏。</p>
+
+      <h2 data-i18n="crit_h">五道题分别看什么</h2>
+      <ol id="introCriteria" class="crit-list"></ol>
+
+      <button id="startBtn" class="primary" data-i18n="start">开始评测</button>
+    </section>
+
+    <section id="study" class="hidden">
+      <div class="progress card">
+        <div class="progress-row">
+          <span id="progressText">1 / 150</span>
+          <span id="scenarioBadge" class="badge"></span>
+        </div>
+        <div class="bar"><div id="barFill"></div></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="context_h">情景</h2>
+        <div id="contextBox" class="expect-box"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="expect_h">期望表现</h2>
+        <div id="expectBox" class="expect-box"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="audio_h">完整交互音频（输入 + 输出）</h2>
+        <p class="note" data-i18n="audio_note">同一时间线上的用户输入与模型输出混合音。</p>
+        <audio id="player" controls preload="metadata"></audio>
+        <div class="meta" id="metaBox"></div>
+      </div>
+
+      <div class="card" id="rubricBox"></div>
+
+      <div class="nav">
+        <button id="prevBtn" data-i18n="prev">上一条</button>
+        <button id="nextBtn" class="primary" data-i18n="next">下一条</button>
+        <button id="exportBtn" data-i18n="export">导出结果 JSON</button>
+      </div>
+    </section>
+
+    <section id="done" class="card hidden">
+      <h1 data-i18n="done_h">已完成</h1>
+      <p data-i18n="done_p">感谢！请导出 JSON 发给组织者。</p>
+      <button id="exportBtn2" class="primary" data-i18n="export">导出结果 JSON</button>
+      <button id="resumeBtn" data-i18n="resume">返回继续修改</button>
+    </section>
+  </main>
+
+  <footer>
+    <span data-i18n="footer">全双工语音交互 · 人类评测 · 模型输出内容</span>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
