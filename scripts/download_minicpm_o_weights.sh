@@ -5,8 +5,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/configs/paths.env"
-# shellcheck disable=SC1091
-source "$ROOT/scripts/use_network_turbo.sh"
 
 REPO="${MINICPM_O_HF_REPO:-openbmb/MiniCPM-o-4_5}"
 DEST="${MINICPM_O_MODEL_DIR}"

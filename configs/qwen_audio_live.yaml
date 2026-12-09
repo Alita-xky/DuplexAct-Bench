@@ -1,0 +1,40 @@
+sample_rate: 16000
+chunk_ms: 80
+
+session:
+  stream_realtime_factor: 1.0
+  tail_wait_s: 15.0
+  user_cutoff_after_agent_s: 0
+  agent_speech_energy_threshold: 800.0
+
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+
+adapter:
+  type: qwen_audio_live
+  qwen_audio_live:
+    # Qwen-Audio-Live service in duplex mode. The front-end model qwen-audio-4.0-realtime-preview
+    # is the one that supports turn_detection "duplex". The documented endpoint is the workspace
+    # domain wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api-ws/v1/live.
+    base_url: wss://dashscope.aliyuncs.com/api-ws/v1/realtime
+    service: qwen-audio-3.1-live
+    session_model: qwen-audio-4.0-realtime-preview
+    voice: yunshu
+    chunk_ms: 80
+    output_sample_rate: 24000
+    connect_timeout_s: 60.0
+    session_timeout_s: 60.0
+    api_key_env: DASHSCOPE_API_KEY
+    default_system_prompt: "You are a helpful voice assistant. Respond naturally and concisely to the user's speech."
+    session_log: results/qwen_audio_live/sessions.jsonl
+
+content_judge:
+  type: null
+  agent_text_source: prefer_model
+
+eval:
+  model_name: qwen_audio_live
+
+output_dir: results

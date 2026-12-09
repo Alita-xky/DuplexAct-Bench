@@ -212,6 +212,31 @@ def build_adapter(config: dict):
             proxy_token_header=str(gcfg.get("proxy_token_header", "X-Proxy-Token")),
         )
 
+    if adapter_type == "qwen_audio_live":
+        from fd_benchmark.adapters.qwen_audio_live import QwenAudioLiveAdapter
+
+        lcfg = adapter_cfg.get("qwen_audio_live", {})
+        return QwenAudioLiveAdapter(
+            api_key=lcfg.get("api_key"),
+            api_key_env=str(lcfg.get("api_key_env", "DASHSCOPE_API_KEY")),
+            base_url=str(lcfg.get("base_url", "wss://dashscope.aliyuncs.com/api-ws/v1/realtime")),
+            service=str(lcfg.get("service", "qwen-audio-3.1-live")),
+            session_model=str(lcfg.get("session_model", "qwen-audio-4.0-realtime-preview")),
+            voice=str(lcfg.get("voice", "yunshu")),
+            chunk_ms=int(lcfg.get("chunk_ms", config.get("chunk_ms", 80))),
+            sample_rate=int(config.get("sample_rate", 16000)),
+            output_sample_rate=int(lcfg.get("output_sample_rate", 24000)),
+            connect_timeout_s=float(lcfg.get("connect_timeout_s", 60.0)),
+            session_timeout_s=float(lcfg.get("session_timeout_s", 60.0)),
+            default_system_prompt=str(
+                lcfg.get(
+                    "default_system_prompt",
+                    "You are a helpful voice assistant. Respond naturally and concisely to the user's speech.",
+                )
+            ),
+            session_log=lcfg.get("session_log"),
+        )
+
     if adapter_type == "qwen_omni_realtime":
         from fd_benchmark.adapters.qwen_omni_realtime import QwenOmniRealtimeAdapter
 

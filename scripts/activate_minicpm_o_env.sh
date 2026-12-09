@@ -3,8 +3,6 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/configs/paths.env"
-# shellcheck disable=SC1091
-source "$ROOT/scripts/use_network_turbo.sh"
 
 if [[ -f "$MINICPM_O_VENV/bin/activate" ]]; then
   # shellcheck disable=SC1091

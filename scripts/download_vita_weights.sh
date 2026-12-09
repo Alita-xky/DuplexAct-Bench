@@ -5,8 +5,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 source "$ROOT/configs/paths.env"
-# shellcheck disable=SC1091
-source "$ROOT/scripts/use_network_turbo.sh"
 
 mkdir -p "$VITA_MODEL_DIR" "$VITA_INTERNVIT_DIR" "$VITA_VAD_DIR"
 

@@ -136,6 +136,9 @@ and outputs. Requirements:
 | Freeze-Omni | `freeze_omni` | local |
 | VITA-1.5 | `vita` | local |
 | DuplexCascade | `duplex_cascade` | local |
+| Qwen-Audio-Live (`qwen-audio-4.0-realtime-preview`)* | `qwen_audio_live` | DashScope Qwen-Audio-Live |
+
+\* Not part of the paper's evaluation.
 
 Session settings and per-system details: [docs/SYSTEMS.md](docs/SYSTEMS.md).
 

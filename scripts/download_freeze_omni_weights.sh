@@ -5,8 +5,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 # shellcheck disable=SC1091
 source "$ROOT/configs/paths.env"
-# shellcheck disable=SC1091
-source "$ROOT/scripts/use_network_turbo.sh"
 
 mkdir -p "$EVAL_MODELS_DIR/freeze-omni" "$FREEZE_OMNI_LLM_DIR"
 

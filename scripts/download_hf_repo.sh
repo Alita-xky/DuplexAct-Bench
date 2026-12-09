@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast resumable HF download: hf-mirror + network_turbo + aria2 (large) / curl (small).
+# Fast resumable HF download: aria2 (large files) / curl (small files). Set HF_ENDPOINT to use a mirror.
 # Usage: download_hf_repo.sh <repo_id> <dest_dir>
 set -euo pipefail
 
@@ -10,10 +10,8 @@ LOG="${3:-$(cd "$(dirname "$0")/.." && pwd)/.cache/logs/download_${REPO//\//_}.l
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/configs/paths.env"
-# shellcheck disable=SC1091
-source "$ROOT/scripts/use_network_turbo.sh"
 
-HF_BASE="${HF_ENDPOINT:-https://hf-mirror.com}"
+HF_BASE="${HF_ENDPOINT:-https://huggingface.co}"
 LARGE_THRESHOLD="${LARGE_THRESHOLD:-10485760}"
 USE_ARIA2="${USE_ARIA2:-1}"
 ARIA2_X="${ARIA2_X:-16}"

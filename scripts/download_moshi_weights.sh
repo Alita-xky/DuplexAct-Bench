@@ -11,8 +11,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/configs/paths.env"
-# shellcheck disable=SC1091
-source "$ROOT/scripts/use_network_turbo.sh"
 
 REPO="${MOSHI_HF_REPO:-kyutai/moshiko-pytorch-q8}"
 DEST="${MOSHI_MODEL_DIR:-$FD_BENCH_CACHE/models/moshiko-pytorch-q8}"
