@@ -9,3 +9,4 @@ outputs/
 !/annotations/README.md
 /third_party/
 *.env.local
+/trials.jsonl

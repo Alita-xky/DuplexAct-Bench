@@ -45,8 +45,8 @@ The user-side trial data is on Hugging Face. Download it into the repository roo
 
 ```bash
 pip install -U huggingface_hub
-huggingface-cli download KeyueXing/DuplexAct-Bench --repo-type dataset --local-dir . \
-    --include "data/**" "annotations/**" "trials.jsonl"
+hf download KeyueXing/DuplexAct-Bench --repo-type dataset --local-dir . \
+    --include "data/**" --include "annotations/**" --include "trials.jsonl"
 ```
 
 ```
