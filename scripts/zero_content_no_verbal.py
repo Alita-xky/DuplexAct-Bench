@@ -12,10 +12,17 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
+    segments_current,
+    wav_agent_speech_segments,
+)
 RESULTS = ROOT / "results"
 ANNOT = ROOT / "annotations"
 
@@ -95,18 +102,21 @@ ZERO_RATIONALE = (
 def agent_vad_empty(sc: dict, trial_dir: Path) -> bool | None:
     """Return True if no agent speech, False if speech present, None if unknown."""
     cwe = (sc.get("timing") or {}).get("correct_window_eval") or {}
-    if "agent_segments_energy_vad" in cwe:
-        segs = cwe.get("agent_segments_energy_vad") or []
-        return len(segs) == 0
+    if "agent_segments_energy_vad" in cwe and segments_current(cwe):
+        return len(cwe.get("agent_segments_energy_vad") or []) == 0
     p = trial_dir / "on_time_vad_segments.json"
     if p.is_file():
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
-            return None
-        segs = d if isinstance(d, list) else (d.get("segments") or d.get("agent_segments") or [])
-        if isinstance(segs, list):
-            return len(segs) == 0
+            d = None
+        if segments_current(d):
+            segs = d.get("segments") or d.get("agent_segments") or []
+            if isinstance(segs, list):
+                return len(segs) == 0
+    wav = trial_dir / "agent_output.wav"
+    if wav.is_file():
+        return len(wav_agent_speech_segments(wav)) == 0
     return None
 
 

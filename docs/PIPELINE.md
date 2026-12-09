@@ -10,6 +10,13 @@ the paper. Steps that call GPT-4o read `configs/content_eval_openai.env.local` (
 
 Per-trial outputs live in `results/M/<behaviour>/<subset>/<trial>/`; most steps merge their field
 into that trial's `scores.json` and skip trials that already have it unless `--force` is given.
+
+Wherever a step needs to know when the agent is speaking (telemetry, timing, stop/resume,
+silence, latency, backchannel segments), it uses one rule,
+[`fd_benchmark/telemetry/agent_speech.py`](../fd_benchmark/telemetry/agent_speech.py): 30 ms
+frames with RMS >= 400 (int16), pauses up to 150 ms bridged, segments of at least 120 ms. Cached
+segment lists record this rule and are rebuilt from the audio when they were made under another.
+
 For a new system, the short version is the table in
 [Computing the tables for a new system](#computing-the-tables-for-a-new-system).
 

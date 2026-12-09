@@ -115,7 +115,7 @@ def load_segments(
             cached = json.loads(cache.read_text(encoding="utf-8"))
             segs = cached.get("segments") or []
             # require non-empty text; empty-string cache must not block ASR
-            if segs and all((s.get("text") or "").strip() for s in segs):
+            if segs and all((s.get("text") or "").strip() for s in segs) and ots.segments_current(cached):
                 return segs, "cache"
         except Exception:
             pass
@@ -131,7 +131,7 @@ def load_segments(
         try:
             sc = json.loads(scores_p.read_text(encoding="utf-8"))
             cwe = (sc.get("timing") or {}).get("correct_window_eval") or {}
-            for s in cwe.get("agent_segments_energy_vad") or []:
+            for s in (cwe.get("agent_segments_energy_vad") if ots.segments_current(cwe) else None) or []:
                 base_segs.append(
                     {
                         "idx": s.get("idx"),
@@ -175,6 +175,7 @@ def load_segments(
             json.dumps(
                 {
                     "protocol": "bc_segment_asr_v1",
+                    "segmenter": ots.SEGMENTER_ID,
                     "source": src_base,
                     "gap_merge_s": ots.GAP_MERGE_S,
                     "segments": base_segs,

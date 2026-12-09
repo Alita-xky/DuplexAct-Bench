@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import math
 import struct
 import wave
@@ -16,6 +17,17 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
+    ENERGY_THRESHOLD,
+    FRAME_MS,
+    MAX_GAP_MS,
+    MIN_SPEECH_MS,
+    SEGMENTER_ID,
+    agent_speech_segments,
+    segments_current,
+)
 
 DEFAULT_MODELS = [
     "freeze_omni",
@@ -48,65 +60,23 @@ def energy_vad(
     samples: list[int],
     sr: int,
     *,
-    frame_ms: float = 30.0,
-    energy_threshold: float = 400.0,
-    min_speech_ms: float = 200.0,
-    min_silence_ms: float = 150.0,
+    frame_ms: float = FRAME_MS,
+    energy_threshold: float = ENERGY_THRESHOLD,
+    min_speech_ms: float = MIN_SPEECH_MS,
+    min_silence_ms: float = MAX_GAP_MS,
 ) -> list[dict]:
-    if not samples:
-        return []
-    frame = max(1, int(sr * frame_ms / 1000))
-    min_speech_frames = max(1, int(min_speech_ms / frame_ms))
-    min_silence_frames = max(1, int(min_silence_ms / frame_ms))
-    energies = []
-    for i in range(0, len(samples), frame):
-        chunk = samples[i : i + frame]
-        if not chunk:
-            continue
-        rms = math.sqrt(sum(v * v for v in chunk) / len(chunk))
-        energies.append(rms)
-
-    speech = [e >= energy_threshold for e in energies]
-    # merge short gaps
-    segs: list[tuple[int, int]] = []
-    i = 0
-    n = len(speech)
-    while i < n:
-        if not speech[i]:
-            i += 1
-            continue
-        j = i
-        while j < n and speech[j]:
-            j += 1
-        # extend across short silence
-        k = j
-        while k < n:
-            # count silence
-            s0 = k
-            while k < n and not speech[k]:
-                k += 1
-            sil = k - s0
-            if sil <= min_silence_frames and k < n and speech[k]:
-                # absorb silence + continue speech
-                while k < n and speech[k]:
-                    k += 1
-                j = k
-            else:
-                break
-        if j - i >= min_speech_frames:
-            segs.append((i, j))
-        i = max(j, i + 1)
-
-    out = []
-    for a, b in segs:
-        out.append(
-            {
-                "speaker": "agent",
-                "start_s": round(a * frame / sr, 3),
-                "end_s": round(b * frame / sr, 3),
-            }
+    """Agent speech segments; the rule lives in fd_benchmark/telemetry/agent_speech.py."""
+    return [
+        {"speaker": "agent", **s}
+        for s in agent_speech_segments(
+            samples,
+            sr,
+            frame_ms=frame_ms,
+            energy_threshold=energy_threshold,
+            max_gap_ms=min_silence_ms,
+            min_speech_ms=min_speech_ms,
         )
-    return out
+    ]
 
 
 def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
@@ -429,6 +399,7 @@ def main() -> int:
                 "pass": passed,
                 "details": details,
                 "agent_segments_energy_vad": segs,
+                "segmenter": SEGMENTER_ID,
             }
             doc["timing"] = timing
             scores_path.write_text(

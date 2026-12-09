@@ -19,6 +19,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
+    segments_current,
+    wav_agent_speech_segments,
+)
 
 DEFAULT_MODELS = [
     "freeze_omni",
@@ -649,12 +655,13 @@ def process_vad_only(
         man = _find_manifest(trial_dir, job["model"], root)
         trial = json.loads(man.read_text(encoding="utf-8")) if man else {}
         window = _interrupt_window(trial, scores, meta)
-        segs = (
-            ((scores.get("timing") or {}).get("correct_window_eval") or {}).get(
-                "agent_segments_energy_vad"
-            )
-            or []
-        )
+        _cwe = (scores.get("timing") or {}).get("correct_window_eval") or {}
+        if segments_current(_cwe):
+            segs = _cwe.get("agent_segments_energy_vad") or []
+        elif (trial_dir / "agent_output.wav").is_file():
+            segs = wav_agent_speech_segments(trial_dir / "agent_output.wav")
+        else:
+            segs = []
         if not window:
             annot = {
                 "trial_id": trial_dir.name,

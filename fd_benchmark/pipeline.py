@@ -17,7 +17,9 @@ from fd_benchmark.scoring.semantic_turn_judge import (
     apply_semantic_judge_to_timing,
 )
 from fd_benchmark.telemetry.timing import TimingScorer
+from fd_benchmark.telemetry.agent_speech import wav_agent_speech_segments
 from fd_benchmark.telemetry.vad import VadAnalyzer
+from fd_benchmark.types import SpeechSegment
 from fd_benchmark.types import (
     ContentEvalRequest,
     EmotionResult,
@@ -198,7 +200,12 @@ class EvaluationPipeline:
         if interrupt_wav.is_file():
             user_segments.extend(self.vad.analyze(interrupt_wav, "user"))
             user_segments.sort(key=lambda s: (s.start_s, s.end_s))
-        agent_segments = list(self.vad.analyze(agent_wav, "agent"))
+        # The agent track uses the shared agent-speech rule (same as the batch scorers);
+        # the configurable VAD above applies to the user track.
+        agent_segments = [
+            SpeechSegment(speaker="agent", start_s=s["start_s"], end_s=s["end_s"])
+            for s in (wav_agent_speech_segments(agent_wav) if Path(agent_wav).is_file() else [])
+        ]
         return user_segments, agent_segments
 
     def _resolve_agent_transcript(

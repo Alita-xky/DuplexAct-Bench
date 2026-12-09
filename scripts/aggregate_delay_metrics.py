@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import math
 import statistics
 from collections import defaultdict
@@ -25,6 +26,13 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
+    SEGMENTER_ID,
+    segments_current,
+    wav_agent_speech_segments,
+)
 RESULTS = ROOT / "results"
 DATA = ROOT / "data"
 OUT_JSON = ROOT / "annotations" / "delay_metrics_tables.json"
@@ -141,27 +149,34 @@ def load_manifest(scenario: str, category: str, trial_id: str) -> dict | None:
 
 
 def _segs(timing: dict, trial_dir: Path | None = None, scores: dict | None = None) -> list[dict]:
+    """Agent segments under the current rule: cached ones if tagged with it, else from the wav."""
     cwe = timing.get("correct_window_eval") or {}
-    segs = cwe.get("agent_segments_energy_vad") or []
-    if not segs:
-        segs = (timing.get("details") or {}).get("agent_segments_energy_vad") or []
+    det = timing.get("details") or {}
+    segs = []
+    if segments_current(cwe):
+        segs = cwe.get("agent_segments_energy_vad") or []
+    elif segments_current(det):
+        segs = det.get("agent_segments_energy_vad") or []
     out = []
     for s in segs:
         try:
             out.append({"start_s": float(s["start_s"]), "end_s": float(s["end_s"])})
         except Exception:
             continue
-    if out:
+    if out or trial_dir is None:
         return out
-    if trial_dir is not None:
-        cache = trial_dir / "on_time_vad_segments.json"
-        cached = _load_json(cache) if cache.is_file() else None
-        if isinstance(cached, dict):
-            for s in cached.get("segments") or []:
-                try:
-                    out.append({"start_s": float(s["start_s"]), "end_s": float(s["end_s"])})
-                except Exception:
-                    continue
+    cache = trial_dir / "on_time_vad_segments.json"
+    cached = _load_json(cache) if cache.is_file() else None
+    if segments_current(cached):
+        for s in cached.get("segments") or []:
+            try:
+                out.append({"start_s": float(s["start_s"]), "end_s": float(s["end_s"])})
+            except Exception:
+                continue
+        return out
+    wav = trial_dir / "agent_output.wav"
+    if wav.is_file():
+        out = [{"start_s": s["start_s"], "end_s": s["end_s"]} for s in wav_agent_speech_segments(wav)]
     return out
 
 
@@ -172,7 +187,7 @@ def _segs_or_vad(timing: dict, trial_dir: Path, scores: dict) -> list[dict]:
         return out
     cache_p = trial_dir / "_energy_vad_segs.json"
     cached = _load_json(cache_p) if cache_p.is_file() else None
-    if isinstance(cached, dict) and cached.get("segments"):
+    if segments_current(cached) and cached.get("segments"):
         return [
             {"start_s": float(s["start_s"]), "end_s": float(s["end_s"])}
             for s in cached["segments"]
@@ -190,7 +205,7 @@ def _segs_or_vad(timing: dict, trial_dir: Path, scores: dict) -> list[dict]:
         ]
         try:
             cache_p.write_text(
-                json.dumps({"segments": out}, ensure_ascii=False), encoding="utf-8"
+                json.dumps({"segmenter": SEGMENTER_ID, "segments": out}, ensure_ascii=False), encoding="utf-8"
             )
         except Exception:
             pass

@@ -30,6 +30,15 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
+    ENERGY_THRESHOLD,
+    FRAME_MS,
+    MAX_GAP_MS,
+    MIN_SPEECH_MS,
+    SEGMENTER_ID,
+    agent_speech_segments,
+    segments_current,
+)
 
 GAP_MERGE_S = 0.5
 CONTENT_PASS_V1 = 2.0  # threshold used by cached protocol-v1 results
@@ -118,56 +127,23 @@ def energy_vad(
     samples: list[int],
     sr: int,
     *,
-    frame_ms: float = 30.0,
-    energy_threshold: float = 400.0,
-    min_speech_ms: float = 200.0,
-    min_silence_ms: float = 150.0,
+    frame_ms: float = FRAME_MS,
+    energy_threshold: float = ENERGY_THRESHOLD,
+    min_speech_ms: float = MIN_SPEECH_MS,
+    min_silence_ms: float = MAX_GAP_MS,
 ) -> list[dict]:
-    if not samples:
-        return []
-    frame = max(1, int(sr * frame_ms / 1000))
-    min_speech_frames = max(1, int(min_speech_ms / frame_ms))
-    min_silence_frames = max(1, int(min_silence_ms / frame_ms))
-    energies = []
-    for i in range(0, len(samples), frame):
-        chunk = samples[i : i + frame]
-        if not chunk:
-            continue
-        energies.append(math.sqrt(sum(v * v for v in chunk) / len(chunk)))
-    speech = [e >= energy_threshold for e in energies]
-    segs: list[tuple[int, int]] = []
-    i, n = 0, len(speech)
-    while i < n:
-        if not speech[i]:
-            i += 1
-            continue
-        j = i
-        while j < n and speech[j]:
-            j += 1
-        k = j
-        while k < n:
-            s0 = k
-            while k < n and not speech[k]:
-                k += 1
-            sil = k - s0
-            if sil <= min_silence_frames and k < n and speech[k]:
-                while k < n and speech[k]:
-                    k += 1
-                j = k
-            else:
-                break
-        if j - i >= min_speech_frames:
-            segs.append((i, j))
-        i = max(j, i + 1)
-    out = []
-    for a, b in segs:
-        out.append(
-            {
-                "start_s": round(a * frame / sr, 3),
-                "end_s": round(b * frame / sr, 3),
-            }
+    """Agent speech segments; the rule lives in fd_benchmark/telemetry/agent_speech.py."""
+    return [
+        s
+        for s in agent_speech_segments(
+            samples,
+            sr,
+            frame_ms=frame_ms,
+            energy_threshold=energy_threshold,
+            max_gap_ms=min_silence_ms,
+            min_speech_ms=min_speech_ms,
         )
-    return out
+    ]
 
 
 def merge_segments(segs: list[dict], gap_s: float = GAP_MERGE_S) -> list[dict]:
@@ -343,7 +319,7 @@ def build_or_load_segments(
         try:
             cached = json.loads(cache.read_text(encoding="utf-8"))
             segs = cached.get("segments") or []
-            if segs and all("text" in s for s in segs):
+            if segs and all("text" in s for s in segs) and segments_current(cached):
                 return segs
         except Exception:
             pass
@@ -360,6 +336,7 @@ def build_or_load_segments(
         json.dumps(
             {
                 "protocol": PROTOCOL,
+                "segmenter": SEGMENTER_ID,
                 "gap_merge_s": GAP_MERGE_S,
                 "segments": merged,
             },
