@@ -522,6 +522,11 @@ def main() -> int:
         print(f"  {m:22s} {r['pass_rate']}  ({r['pass']}/{r['n']})")
     print("report", report)
     print("summary", sp)
+    n_unknown = stats["reason:no_stop_semantic_turn_unknown"]
+    if n_unknown:
+        print(f"WARNING: {n_unknown} User Interruption trial(s) have no clear stop and no semantic-turn "
+              "verdict yet; they count as fails. Run step 3b without --vad-only (GPT-4o) and rerun this "
+              "script.", file=sys.stderr)
     return 0
 
 

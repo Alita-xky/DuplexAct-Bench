@@ -93,7 +93,7 @@ Content (0-5) of a trial = GPT-4o content (0-4) + tone `p_yes` (0-1); it passes 
 |---|---|---|---|
 | 5a | `python3 scripts/batch_on_time_semantic.py --models M` (ASR server + GPT-4o) | `scores.json: on_time_semantic`, `on_time_vad_segments.json` | semantic onset of Agent Interruption / Proactive Initiation |
 | 5b | `python3 scripts/aggregate_on_time_semantic.py` | `annotations/on_time_semantic_tables.{json,md}` | diagnostic tables |
-| 5c | `python3 scripts/batch_custom_success_v2.py --models M` | `scores.json: custom_success_v2` | User Interruption, Interruption Resistance (Pre-session), Active Silence success |
+| 5c | `python3 scripts/batch_custom_success_v2.py --models M` | `scores.json: custom_success_v2` | User Interruption, Interruption Resistance (Pre-session), Active Silence success (a User Interruption trial without a clear pause needs the semantic-turn verdict of step 3b run without `--vad-only`; until then it counts as a fail and the script prints a warning) |
 
 ## 6. Aggregation: BCR and latency
 
