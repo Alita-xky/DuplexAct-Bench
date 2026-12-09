@@ -51,6 +51,7 @@ class QwenAudioLiveAdapter:
     - Output: 24 kHz mono PCM16 via session.output_audio.delta
     The service decides itself when to speak, yield and resume; it sends no barge-in
     event, so the recorder keeps the audio as delivered (like Moshi / PersonaPlex).
+    Delegation is left off, so the model answers every request itself.
     """
 
     name = "qwen_audio_live"
@@ -103,6 +104,7 @@ class QwenAudioLiveAdapter:
         self.close_reason: str | None = None
         # per output delta: server start/end ms and local arrival time (s since connect)
         self.delta_log: list[tuple] = []
+        self.event_log: list[tuple] = []
         self._t0 = 0.0
 
     @property
@@ -125,6 +127,7 @@ class QwenAudioLiveAdapter:
         self.usage_seconds = None
         self.close_reason = None
         self.delta_log = []
+        self.event_log = []
 
         headers = {"Authorization": f"Bearer {self.api_key}"}
         logger.info("Connecting to Qwen-Audio-Live: %s", self.ws_url)
@@ -156,7 +159,8 @@ class QwenAudioLiveAdapter:
                 "voice": self.voice,
                 "instructions": instructions,
                 "turn_detection": {"type": "duplex"},
-                "delegation": {"type": "client"},
+                # no "delegation" field: the service then answers everything itself
+                # (delegation "none"); "client" would hand long tasks to the caller.
             },
         }))
         self._session_update_sent = True
@@ -169,6 +173,10 @@ class QwenAudioLiveAdapter:
                     continue
                 msg = json.loads(raw)
                 t = msg.get("type", "")
+                if t not in ("session.output_audio.delta", "session.output_transcript.delta",
+                             "session.input_transcript.delta"):
+                    self.event_log.append((round(time.monotonic() - self._t0, 3), t,
+                                           json.dumps(msg, ensure_ascii=False)[:600]))
 
                 if t == "session.created" and not self._session_update_sent:
                     await self._send_session_update()
@@ -206,6 +214,9 @@ class QwenAudioLiveAdapter:
                     self._session_closed.set()
                     if not self._closed:
                         raise RuntimeError(f"session closed by server: {self.close_reason}")
+                elif t == "session.delegation.created":
+                    logger.warning("Qwen-Audio-Live delegated a task to the client; "
+                                   "this adapter does not answer delegations")
                 elif t == "error":
                     raise RuntimeError(f"Qwen-Audio-Live error: {msg.get('error')}")
 
@@ -287,6 +298,7 @@ class QwenAudioLiveAdapter:
                     "agent_text": self.get_agent_transcript(),
                     "user_text": "".join(self._user_text).strip(),
                     "deltas": self.delta_log,  # (start_ms, end_ms, arrival_s, n_samples_24k)
+                    "events": self.event_log,  # (arrival_s, type, json) of non-audio events
                 }, ensure_ascii=False) + "\n")
         logger.info("Qwen-Audio-Live session closed (reason=%s, billed_s=%s)",
                     self.close_reason, self.usage_seconds)

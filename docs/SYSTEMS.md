@@ -45,7 +45,7 @@ Adapters for systems that are not part of the paper's evaluation.
 
 | System | Folder / config | Adapter | Endpoint | Settings |
 |---|---|---|---|---|
-| Qwen-Audio-Live | `qwen_audio_live` | `qwen_audio_live.py` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.1-live` (or the workspace endpoint `wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api-ws/v1/live`) | front-end model `qwen-audio-4.0-realtime-preview`, `turn_detection: duplex`, `delegation: client`; voice `yunshu`; in 16 kHz, out 24 kHz; audio is streamed continuously in both directions and the service decides itself when to speak, yield and resume (no client-side barge-in handling); billed per session second; up to 5 concurrent sessions. `session_log` writes one JSON line per session (billed seconds, close reason, transcripts) |
+| Qwen-Audio-Live | `qwen_audio_live` | `qwen_audio_live.py` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.1-live` (or the workspace endpoint `wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api-ws/v1/live`) | front-end model `qwen-audio-4.0-realtime-preview`, `turn_detection: duplex`, no delegation (the model answers every request itself); voice `yunshu`; in 16 kHz, out 24 kHz; audio is streamed continuously in both directions and the service decides itself when to speak, yield and resume (no client-side barge-in handling); billed per session second; up to 5 concurrent sessions. `session_log` writes one JSON line per session (billed seconds, close reason, transcripts, non-audio server events) |
 
 ## Scoring services
 
