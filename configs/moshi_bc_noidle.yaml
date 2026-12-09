@@ -1,0 +1,43 @@
+sample_rate: 16000
+chunk_ms: 80
+session:
+  stream_realtime_factor: 1.0
+  tail_wait_s: 0.0
+  user_cutoff_after_agent_s: 0
+  agent_speech_energy_threshold: 800.0
+  post_wav_idle_s: 0.0
+  agent_silence_hang_s: 0.0
+  max_session_s: 70.0
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+adapter:
+  type: moshi
+  moshi:
+    host: 127.0.0.1
+    port: 8998
+    ws_path: /api/chat
+    chunk_ms: 80
+    use_opus: true
+    mock_protocol: false
+    connect_timeout_s: 30.0
+content_judge:
+  type: null
+  agent_text_source: prefer_model
+  rubric:
+    dimensions:
+    - semantic_fulfillment
+    - constraint_adherence
+    - contextual_consistency
+  http:
+    base_url: http://127.0.0.1:8000
+    evaluate_path: /evaluate
+    timeout_s: 30.0
+emotion:
+  enabled: false
+  model_id: iic/emotion2vec_plus_large
+  hub: ms
+eval:
+  model_name: moshi
+output_dir: results

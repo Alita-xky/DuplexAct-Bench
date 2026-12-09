@@ -1,0 +1,25 @@
+sample_rate: 16000
+
+eval:
+  model_name: doubao_realtime
+
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+  min_speech_duration_ms: 250
+  min_silence_duration_ms: 100
+
+content_judge:
+  type: openai
+  agent_text_source: prefer_model
+  openai:
+    model: gpt-4o
+    api_key_env: OPENAI_API_KEY
+    base_url: https://api.openai.com/v1
+    timeout_s: 120.0
+
+emotion:
+  enabled: false
+
+output_dir: results/doubao_realtime

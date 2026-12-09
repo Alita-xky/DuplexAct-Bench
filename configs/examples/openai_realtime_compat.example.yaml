@@ -1,0 +1,54 @@
+# Option A: a model behind an OpenAI-Realtime-compatible WebSocket endpoint (config only).
+# Copy to configs/<your_model>.yaml (configs/ is required: trial audio paths are resolved
+# against the repository root), adjust the `model:` section, put the key in
+# configs/<your_model>.env.local (see configs/examples/your_model.env.example).
+sample_rate: 16000          # recorder rate; do not change
+chunk_ms: 80                # input chunk length; do not change
+
+session:                    # same session settings as the paper systems
+  stream_realtime_factor: 1.0
+  tail_wait_s: 15.0
+  user_cutoff_after_agent_s: 0
+  agent_speech_energy_threshold: 800.0
+  post_wav_idle_s: 18.0     # session end: 18 s of quiet (= evaluation horizon W_max)
+  agent_silence_hang_s: 18.0
+
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+
+adapter:
+  type: openai_realtime_compat   # = fd_benchmark.adapters.openai_realtime_compat:OpenAIRealtimeCompatAdapter
+
+model:                      # keyword arguments of OpenAIRealtimeCompatAdapter
+  url: wss://your-endpoint.example.com/v1/realtime
+  model: your-model-name    # sent as ?model= and in the session (set model_in_query: false to skip the query)
+  api_key_env: YOUR_MODEL_API_KEY
+  auth_style: bearer        # bearer | header (auth_header: KEY) | query (?auth_query_param=KEY) | none
+  # extra_headers: {OpenAI-Beta: realtime=v1}
+  session_schema: ga        # ga (OpenAI GA session.update) | beta (modalities / input_audio_format ...)
+  input_sample_rate: 24000  # rate your server expects; the adapter resamples from 16 kHz
+  output_sample_rate: 24000 # rate your server sends; the adapter resamples to 16 kHz
+  # input_audio_format: audio/pcm   (ga default) / pcm16 (beta default); 16-bit PCM only
+  turn_detection:           # sent as is; null = no server turn detection
+    type: server_vad
+    threshold: 0.5
+    silence_duration_ms: 500
+  voice: your-voice
+  # instructions: defaults to the paper's generic instruction; Pre-session profiles replace it
+  # session_extra: {}       # deep-merged into the session object
+  supports_truncate: true   # send conversation.item.truncate when playback is cut
+  barge_in_event_types: [input_audio_buffer.speech_started]   # [] for full-duplex models that stop by themselves
+  # ready_event: session.updated      # null if your server never confirms session.update
+  # wait_for_session_created: true    # false: send session.update right after connecting
+  # ignore_error_codes: []            # server error codes that must not fail the trial
+
+content_judge:
+  type: null
+  agent_text_source: prefer_model
+
+eval:
+  model_name: your_model    # results/<model_name>/...
+
+output_dir: results

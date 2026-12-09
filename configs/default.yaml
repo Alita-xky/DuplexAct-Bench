@@ -1,0 +1,27 @@
+sample_rate: 16000
+chunk_ms: 80
+
+vad:
+  backend: energy   # energy | silero | auto
+  threshold: 0.5
+  energy_threshold: 0.02
+
+adapter:
+  type: dummy
+  dummy:
+    output_delay_ms: 200
+    echo_gain: 0.0
+
+content_judge:
+  type: null
+  http:
+    base_url: http://127.0.0.1:8000
+    evaluate_path: /evaluate
+    timeout_s: 30.0
+
+emotion:
+  enabled: false
+  model_id: iic/emotion2vec_plus_large
+  hub: ms
+
+output_dir: results

@@ -1,0 +1,13 @@
+# Runner, recorder, plug-in adapters, tests (python >= 3.10)
+numpy>=1.24
+soundfile>=0.12
+pydantic>=2.5
+PyYAML>=6.0
+websockets>=13.0      # uses websockets.connect(additional_headers=...)
+httpx>=0.27           # GPT-4o judge calls (scoring)
+# Optional, per component
+# torch, torchaudio      resampling of non-16 kHz stimuli; silero VAD; Freeze-Omni / VITA clients
+# python-socketio[asyncio_client], aiohttp   Freeze-Omni / VITA adapters
+# sphn                   Opus codec for the Moshi / PersonaPlex adapters
+# fastapi, uvicorn       fd_benchmark/services (optional local judge/ASR stack)
+# funasr, faster-whisper, transformers   fd_benchmark/services ASR / judge back-ends

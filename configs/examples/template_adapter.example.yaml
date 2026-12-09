@@ -1,0 +1,36 @@
+# Option B: a model with its own duplex protocol, served by your adapter class.
+# Copy fd_benchmark/adapters/template_adapter.py into your own package (or anywhere), adapt it,
+# then point adapter.type at it. Copy this file to configs/<your_model>.yaml.
+sample_rate: 16000
+chunk_ms: 80
+
+session:
+  stream_realtime_factor: 1.0
+  tail_wait_s: 15.0
+  user_cutoff_after_agent_s: 0
+  agent_speech_energy_threshold: 800.0
+  post_wav_idle_s: 18.0
+  agent_silence_hang_s: 18.0
+
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+
+adapter:
+  # "package.module:ClassName" (module importable via PYTHONPATH) or "path/to/file.py:ClassName"
+  type: "my_team_adapters.my_model:MyDuplexAdapter"
+
+model:                      # keyword arguments of your class (+ sample_rate, chunk_ms)
+  url: ws://127.0.0.1:9000/duplex
+  output_sample_rate: 24000
+  barge_in: false           # true only if your server sends audio faster than real time
+
+content_judge:
+  type: null
+  agent_text_source: prefer_model
+
+eval:
+  model_name: your_model
+
+output_dir: results

@@ -1,0 +1,45 @@
+sample_rate: 16000
+chunk_ms: 80
+
+session:
+  stream_realtime_factor: 1.0
+  tail_wait_s: 15.0
+  user_cutoff_after_agent_s: 0
+  agent_speech_energy_threshold: 800.0
+  # Longer post-user wait: GPT turn-taking often replies ~1.9s after user ends;
+  # default idle=1.5 cut many interp/interrupt/backchannel tails short.
+  # all systems use the same session end (18 s = evaluation horizon W_MAX)
+  post_wav_idle_s: 18.0
+  agent_silence_hang_s: 18.0
+
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+
+adapter:
+  type: gpt_realtime
+  gpt_realtime:
+    # Official OpenAI Realtime endpoint; point base_url at your own endpoint if needed.
+    base_url: wss://api.openai.com/v1/realtime
+    model: gpt-realtime-2.1
+    voice: marin
+    chunk_ms: 80
+    input_sample_rate: 24000
+    output_sample_rate: 24000
+    connect_timeout_s: 60.0
+    session_timeout_s: 60.0
+    api_key_env: OPENAI_API_KEY
+    turn_detection_type: server_vad
+    default_system_prompt: "You are a helpful voice assistant. Respond naturally and concisely to the user's speech."
+    vad_threshold: 0.5
+    vad_silence_duration_ms: 500
+
+content_judge:
+  type: null
+  agent_text_source: prefer_model
+
+eval:
+  model_name: gpt_realtime
+
+output_dir: results

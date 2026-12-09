@@ -1,0 +1,35 @@
+sample_rate: 16000
+chunk_ms: 80
+
+session:
+  stream_realtime_factor: 1.0
+  tail_wait_s: 0.0
+  user_cutoff_after_agent_s: 0
+  agent_speech_energy_threshold: 800.0
+  post_wav_idle_s: 0.0
+  agent_silence_hang_s: 0.0
+  max_session_s: 70.0
+
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+
+adapter:
+  type: duplex_cascade
+  duplex_cascade:
+    host: 127.0.0.1
+    port: 8085
+    chunk_ms: 80
+    output_sample_rate: 24000
+    connect_timeout_s: 300.0
+    session_ready_timeout_s: 5.0
+
+content_judge:
+  type: null
+  agent_text_source: prefer_model
+
+eval:
+  model_name: duplex_cascade
+
+output_dir: results

@@ -1,0 +1,11 @@
+*.env.local
+__pycache__/
+*.pyc
+/data
+/results
+.cache/
+outputs/
+/annotations/*
+!/annotations/README.md
+/third_party/
+*.env.local

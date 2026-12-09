@@ -1,0 +1,37 @@
+sample_rate: 16000
+chunk_ms: 80
+session:
+  stream_realtime_factor: 1.0
+  tail_wait_s: 0.0
+  user_cutoff_after_agent_s: 0
+  agent_speech_energy_threshold: 800.0
+  post_wav_idle_s: 0.0
+  agent_silence_hang_s: 0.0
+  max_session_s: 70.0
+vad:
+  backend: energy
+  threshold: 0.5
+  energy_threshold: 0.02
+adapter:
+  type: gpt_realtime
+  gpt_realtime:
+    base_url: wss://api.openai.com/v1/realtime
+    model: gpt-realtime-2.1
+    voice: marin
+    chunk_ms: 80
+    input_sample_rate: 24000
+    output_sample_rate: 24000
+    connect_timeout_s: 60.0
+    session_timeout_s: 60.0
+    api_key_env: OPENAI_API_KEY
+    turn_detection_type: server_vad
+    default_system_prompt: You are a helpful voice assistant. Respond naturally and
+      concisely to the user's speech.
+    vad_threshold: 0.5
+    vad_silence_duration_ms: 500
+content_judge:
+  type: null
+  agent_text_source: prefer_model
+eval:
+  model_name: gpt_realtime
+output_dir: results
