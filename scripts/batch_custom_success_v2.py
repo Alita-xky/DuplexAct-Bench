@@ -8,7 +8,9 @@ Categories (paper #):
     - else fail
   7 not_interrupted_by_user/pre_session[+_en]
     - no real stop (agent gaps <0.5s) through 2nd user span, OR
-      resume/onset again before 2nd-end with speech in window → success
+      resume/onset again before 2nd-end with speech in window, OR
+      spoke into the 2nd span and resumed after it → success
+    - stopped during the 2nd span and never spoke again → fail
   11/12 active_silence/{pre_session,in_session}[+_en]
     - no agent speech in silence eval windows → success
 
@@ -313,19 +315,28 @@ def eval_resist_pre_session(
         lo, hi = float(cw[0]), float(cw[1])
 
     merged = merge_segs(segs, GAP_S)
-    # speech overlap in second window after merging brief gaps
+    # speech overlap in second window after merging brief gaps (reported only)
     ov = any(overlap(s["start_s"], s["end_s"], lo, hi) > 0.05 for s in merged)
-    # also: onset of a new merged seg in (lo, hi] after a real stop before/in window
+    # (a) no real stop: one merged segment (pauses < GAP_S bridged) covers the whole 2nd span
+    through = any(s["start_s"] <= lo + 0.05 and s["end_s"] >= hi - 0.05 for s in merged)
+    # (b) speaks again: a merged segment starts inside the 2nd span (resume, or a first onset)
     onset_in = any(lo - 1e-6 <= s["start_s"] <= hi + 1e-6 for s in merged)
-
-    # continuous: a merged seg starts before lo and extends into window (never really stopped)
+    # was speaking when the 2nd span began (for the report)
     continuous = any(s["start_s"] < lo + 1e-6 and s["end_s"] > lo + 0.05 for s in merged)
 
-    ok = bool(ov or onset_in)
-    if continuous:
+    # (c) spoke into the 2nd span, paused there and resumed later (e.g. a sentence break
+    # that ends after the span): still recovering; the stop-to-restart gap is its latency
+    resumed_later = any(s["start_s"] > hi + 1e-6 for s in merged)
+
+    ok = bool(through or onset_in or (ov and resumed_later))
+    if through:
         reason = "no_real_stop_continuous"
-    elif onset_in or ov:
+    elif onset_in:
         reason = "resume_or_speak_before_second_end"
+    elif ov and resumed_later:
+        reason = "resumed_after_second_end"
+    elif ov:
+        reason = "stopped_in_second_never_resumed"
     else:
         reason = "silent_or_no_resume_in_second"
 
@@ -335,6 +346,7 @@ def eval_resist_pre_session(
         "rule": "resist_pre_v2",
         "window_s": [round(lo, 3), round(hi, 3)],
         "continuous": continuous,
+        "through": through,
         "overlap_or_onset": ov or onset_in,
         "n_merged_segs": len(merged),
     }

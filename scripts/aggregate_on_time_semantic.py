@@ -81,7 +81,7 @@ def main() -> None:
                 st["n"] += 1
                 d = json.loads(sp.read_text(encoding="utf-8"))
                 ots = d.get("on_time_semantic") or {}
-                if ots.get("protocol") != "on_time_semantic_v1":
+                if ots.get("protocol") not in ("on_time_semantic_v1", "on_time_semantic_v2"):
                     st["missing"] += 1
                     continue
                 cs = ots.get("content_score")

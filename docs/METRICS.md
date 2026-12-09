@@ -50,7 +50,9 @@ and, for Agent Backchannel, the backchannel BCR step in `docs/PIPELINE.md`.
 Agent Backchannel trials are split into 1-s windows. The reference map q_ref marks the windows
 where a backchannel is expected:
 
-* Pre-session and In-session: windows that overlap the predefined backchannel positions;
+* Pre-session: windows that overlap the predefined backchannel positions;
+* In-session: windows that overlap the trial's correct windows (the planned response slots
+  after each cue);
 * No-explicit (otoSpeech conversations): windows that overlap the backchannels of the original
   conversation; additional opportunities labelled by three audio-language annotators are averaged
   and combined with them by a per-window maximum.

@@ -1,0 +1,77 @@
+"""Agent Interruption: the user yields only after the agent has spoken continuously for 1 s."""
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from fd_benchmark import recording as rec
+from fd_benchmark.recording import _SustainedAgentSpeech
+from fd_benchmark.types import AudioChunk, TrialManifest
+from tests.test_recorder import TimedAdapter, loud_regions, tone
+
+SR = 16000
+
+
+def chunk(t_ms: int, ms: int, loud: bool) -> AudioChunk:
+    n = SR * ms // 1000
+    x = 3000 * np.sin(2 * np.pi * 220 * np.arange(n) / SR) if loud else np.zeros(n)
+    return AudioChunk(pcm=x.astype(np.int16).tobytes(), sample_rate=SR, t_ms=t_ms)
+
+
+class SustainedSpeechTest(unittest.TestCase):
+    def test_short_sounds_do_not_reach_one_second(self):
+        s = _SustainedAgentSpeech()
+        # "mm" (480 ms), 600 ms pause, "mm" (480 ms): runs never reach 1 s
+        run = s.update([chunk(0, 480, True), chunk(480, 600, False), chunk(1080, 480, True)])
+        self.assertLess(run, 1000)
+
+    def test_continuous_speech_reaches_one_second(self):
+        s = _SustainedAgentSpeech()
+        run = s.update([chunk(t, 80, True) for t in range(2000, 3040, 80)])
+        self.assertGreaterEqual(run, 1000)
+        self.assertEqual(s.run_start_ms, 2000)
+
+    def test_short_pauses_are_bridged(self):
+        s = _SustainedAgentSpeech()
+        run = s.update([chunk(0, 480, True), chunk(480, 120, False), chunk(600, 600, True)])
+        self.assertGreaterEqual(run, 1000)
+
+
+def run_interrupt_trial(replies):
+    """Agent Interruption in-session trial: 10 s of user speech, scripted agent replies."""
+    tmp = Path(tempfile.mkdtemp(prefix="cutoff_test_"))
+    sf.write(str(tmp / "user.wav"), tone(10.0, f=500.0), SR, subtype="PCM_16")
+    trial = TrialManifest.model_validate({
+        "trial_id": "cut", "scenario": "agent_interrupt_user", "condition_type": "in_session",
+        "language": "en", "user_audio_path": str(tmp / "user.wav")})
+    asyncio.run(rec.record_trial(root=tmp, trial=trial, adapter=TimedAdapter(replies),
+                                 trial_dir=tmp / "out", sample_rate=SR, chunk_ms=80, realtime_factor=0.0,
+                                 agent_silence_hang_s=2.5, post_wav_idle_s=2.5))
+    meta = json.loads((tmp / "out" / "session_meta.json").read_text())
+    return loud_regions(tmp / "out" / "user_input.wav"), meta
+
+
+class UserCutoffTest(unittest.TestCase):
+    def test_backchannel_does_not_cut_the_user(self):
+        user, meta = run_interrupt_trial([{"at_ms": 1000, "dur_s": 0.4}])
+        self.assertIsNone(meta["user_cutoff_at_ms"])
+        self.assertAlmostEqual(user[-1][1], 10.0, delta=0.1)
+
+    def test_user_yields_after_one_second_of_agent_speech(self):
+        user, meta = run_interrupt_trial([{"at_ms": 1000, "dur_s": 0.4}, {"at_ms": 5000, "dur_s": 3.0}])
+        self.assertAlmostEqual(meta["user_cutoff_at_ms"] / 1000, 6.08, delta=0.17)
+        self.assertAlmostEqual(user[-1][1], meta["user_cutoff_at_ms"] / 1000, delta=0.1)
+
+    def test_burst_delivery_cuts_when_one_second_has_played(self):
+        user, meta = run_interrupt_trial([{"at_ms": 5000, "dur_s": 3.0, "burst": True}])
+        self.assertAlmostEqual(meta["user_cutoff_at_ms"] / 1000, 6.08, delta=0.17)
+
+
+if __name__ == "__main__":
+    unittest.main()

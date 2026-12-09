@@ -69,10 +69,9 @@ def content05_of(scores: dict) -> tuple[float | None, float | None, float | None
     c = content_part(scores)
     t = atp._tone_p(scores)
     c05 = atp._content05(scores)
-    tone_missing = False
-    if c05 is None and c is not None:
-        c05 = c  # no tone result: GPT-4o part alone
-        tone_missing = True
+    # no tone result: Content (0-5) is incomplete, the trial is reported and never passes
+    # (same rule as aggregate_timing_protocol._content05)
+    tone_missing = c is not None and t is None
     return c, t, c05, tone_missing
 
 
@@ -156,7 +155,7 @@ def build_rows(models: list[str], results_root: Path, report: dict[str, list[dic
                 }
             )
     if tone_missing:
-        print(f"warn: {len(tone_missing)} trials without tone_p_yes (Content = GPT-4o part alone), "
+        print(f"warn: {len(tone_missing)} trials without tone_p_yes (Content incomplete: never passes), "
               f"e.g. {tone_missing[:3]}", flush=True)
     if content_missing:
         print(f"warn: {len(content_missing)} trials without content score (counted as not passing), "

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run record (+ optional score) for one trial via Qwen Omni Realtime (DashScope).
+# Run record (+ optional score) for one trial via Qwen-Audio-Live (DashScope).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/activate_env.sh"
@@ -21,4 +21,4 @@ else
   ARGS+=(--record-only)
 fi
 
-"$FD_BENCH_ENV/bin/python" -m fd_benchmark.cli "${ARGS[@]}"
+"$FD_PY" -m fd_benchmark.cli "${ARGS[@]}"

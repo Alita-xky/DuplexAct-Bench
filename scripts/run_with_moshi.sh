@@ -15,4 +15,4 @@ else
   ARGS+=(--record-only)
 fi
 
-"$FD_BENCH_ENV/bin/python" -m fd_benchmark.cli "${ARGS[@]}"
+"$FD_PY" -m fd_benchmark.cli "${ARGS[@]}"

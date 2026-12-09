@@ -1207,8 +1207,19 @@ def main() -> int:
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     OUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     OUT_MD.write_text(write_md(agg), encoding="utf-8")
+    # the per-trial report feeds aggregate_timing_protocol for every system: replace the rows
+    # of the systems computed now and keep the others
+    kept = []
+    if OUT_JSONL.is_file():
+        for line in OUT_JSONL.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if r.get("model") not in set(models):
+                kept.append(r)
     with OUT_JSONL.open("w", encoding="utf-8") as f:
-        for r in rows:
+        for r in kept + rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     print(f"rows={len(rows)} scores_seen={n_scores}")
     print(f"wrote {OUT_JSON}")

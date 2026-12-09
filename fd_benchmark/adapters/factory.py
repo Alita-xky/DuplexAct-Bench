@@ -290,6 +290,11 @@ def build_adapter(config: dict):
             reasoning_effort=gcfg.get("reasoning_effort"),
         )
 
+    if adapter_type not in ("dummy", "", None):
+        raise ValueError(
+            f"unknown adapter.type {adapter_type!r} in the config; use a built-in type "
+            "(see docs/SYSTEMS.md), 'module:Class' for your own adapter, or 'dummy'"
+        )
     dcfg = adapter_cfg.get("dummy", {})
     return DummyAdapter(
         output_delay_ms=int(dcfg.get("output_delay_ms", 200)),

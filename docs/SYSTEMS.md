@@ -10,7 +10,8 @@ Results folder = `eval.model_name` of the config = `results/<folder>/`. Every sy
 | Setting | Value | Meaning |
 |---|---|---|
 | input | 16 kHz PCM16, 80 ms chunks, real time (`stream_realtime_factor: 1.0`) | user audio, then low noise (std 0.002) after it ends |
-| `user_cutoff_after_agent_s` | 0 | Agent Interruption Pre-/In-session: the user audio is replaced by low noise once the agent speaks |
+| `user_cutoff_min_agent_speech_s` | 1.0 | Agent Interruption Pre-/In-session: once the agent has been speaking continuously this long (agent-speech rule of `fd_benchmark/telemetry/agent_speech.py`; short sounds such as "mm" do not count), the rest of the user audio is replaced by low noise |
+| `user_cutoff_after_agent_s` | 0 | extra delay before that cutoff |
 | `agent_speech_energy_threshold` | 800 (RMS, int16) | "agent is speaking" for session control |
 | `post_wav_idle_s`, `agent_silence_hang_s` | 18 s | the session ends after 18 s of quiet (= the evaluation horizon) |
 | `max_session_s` | 90 s (70 s for `_bc_noidle`) | hard cap |

@@ -100,7 +100,9 @@ class EvaluationPipeline:
                 sample_rate=sr,
             ),
             output_dir=cfg.get("output_dir", "results"),
-            results_model_name=eval_cfg.get("model_name", "doubao_realtime"),
+            results_model_name=eval_cfg.get(
+                "model_name", (cfg.get("adapter") or {}).get("type") or "dummy"
+            ),
             agent_text_source=content_cfg.get("agent_text_source", "prefer_model"),
             adapter=adapter,
         )
@@ -167,7 +169,10 @@ class EvaluationPipeline:
                 realtime_factor=float(session_cfg.get("stream_realtime_factor", 1.0)),
                 tail_wait_s=float(session_cfg.get("tail_wait_s", 12.0)),
                 user_cutoff_after_agent_s=float(
-                    session_cfg.get("user_cutoff_after_agent_s", 1.5)
+                    session_cfg.get("user_cutoff_after_agent_s", 0.0)
+                ),
+                user_cutoff_min_agent_speech_s=float(
+                    session_cfg.get("user_cutoff_min_agent_speech_s", 1.0)
                 ),
                 agent_speech_energy_threshold=float(
                     session_cfg.get("agent_speech_energy_threshold", 800.0)

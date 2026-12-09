@@ -231,7 +231,7 @@ def gpt_semantic_turn(
     if idx is not None:
         idx = max(0, min(len(agent_text), int(idx)))
     return {
-        "has_turn": bool(parsed.get("has_turn")),
+        "has_turn": str(parsed.get("has_turn")).strip().lower() in ("true", "yes", "1"),
         "char_index": idx if parsed.get("has_turn") else None,
         "turn_snippet": parsed.get("turn_snippet"),
         "before_snippet": parsed.get("before_snippet"),

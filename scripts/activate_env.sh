@@ -17,6 +17,12 @@ elif [[ -f "${CONDA_SH:-$HOME/miniconda3/etc/profile.d/conda.sh}" ]]; then
 fi
 
 export FD_BENCH_ROOT="$ROOT"
+# interpreter used by the run scripts: the benchmark env if it exists, else python3 on PATH
+if [[ -x "$FD_PY" ]]; then
+  export FD_PY="$FD_PY"
+else
+  export FD_PY="$(command -v python3)"
+fi
 mkdir -p \
   "$TMPDIR" \
   "$PIP_CACHE_DIR" \

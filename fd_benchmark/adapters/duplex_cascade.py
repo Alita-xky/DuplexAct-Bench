@@ -74,6 +74,7 @@ class DuplexCascadeAdapter:
         self._pending_output: deque[AudioChunk] = deque()
         self._session_ready = asyncio.Event()
         self._closed = False
+        self._fatal_error: BaseException | None = None
         self._out_t_ms = 0
         self._input_buffer = np.zeros(0, dtype=np.float32)
 
@@ -88,6 +89,7 @@ class DuplexCascadeAdapter:
 
         self._pending_output.clear()
         self._closed = False
+        self._fatal_error: BaseException | None = None
         self._session_ready.clear()
         self._out_t_ms = 0
         self._input_buffer = np.zeros(0, dtype=np.float32)
@@ -130,7 +132,12 @@ class DuplexCascadeAdapter:
         except Exception as exc:
             if not self._closed:
                 logger.exception("DuplexCascade receive loop error: %s", exc)
-                raise
+                self._fatal_error = exc  # drain_output raises: the trial fails, never "silent"
+                self._session_ready.set()
+        else:
+            if not self._closed:  # the server ended the session before the trial did
+                self._fatal_error = RuntimeError("server closed the session")
+                self._session_ready.set()
 
     async def send_input(self, chunk: AudioChunk) -> None:
         if self._ws is None:
@@ -149,6 +156,8 @@ class DuplexCascadeAdapter:
 
     async def drain_output(self) -> list[AudioChunk]:
         await asyncio.sleep(0)
+        if getattr(self, "_fatal_error", None) is not None:
+            raise RuntimeError(f"model server failed mid-session: {self._fatal_error}")
         chunks = list(self._pending_output)
         self._pending_output.clear()
         return chunks

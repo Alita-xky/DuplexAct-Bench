@@ -131,6 +131,17 @@ class RealtimePlaybackMixin:
             target = self._item_order[-1]
             end_ms = int(self._item_ms[target])
             self._cut_items.add(target)
+        # From now on an interrupted item counts only with the part that was played, so a
+        # later interruption is located on the audio actually heard (the agent track keeps
+        # only played audio); items after it were not heard at all.
+        if target is not None:
+            after = False
+            for key in self._item_order:
+                if key == target:
+                    self._item_ms[key] = float(end_ms)
+                    after = True
+                elif after and key in self._cut_items:
+                    self._item_ms[key] = 0.0
         sent = False
         ws = getattr(self, "_ws", None)
         if (self._supports_truncate and ws is not None and target is not None

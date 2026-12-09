@@ -286,24 +286,39 @@ def gpt_json(
     max_tokens: int = 900,
 ) -> dict:
     url = api["base_url"].rstrip("/") + "/chat/completions"
-    resp = requests.post(
-        url,
-        headers={
-            "Authorization": f"Bearer {api['api_key']}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": api["model"],
-            "messages": messages,
-            "temperature": 0.0,
-            "max_tokens": max_tokens,
-            "response_format": {"type": "json_object"},
-        },
-        timeout=api["timeout_s"],
-    )
-    resp.raise_for_status()
-    content = resp.json()["choices"][0]["message"]["content"]
-    return _extract_json(content)
+    last: Exception | None = None
+    for attempt in range(4):  # transient errors (timeouts, 429, 5xx, cut JSON) are retried
+        if attempt:
+            time.sleep(2 ** attempt)
+        try:
+            resp = requests.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {api['api_key']}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": api["model"],
+                    "messages": messages,
+                    "temperature": 0.0,
+                    "max_tokens": max_tokens,
+                    "response_format": {"type": "json_object"},
+                },
+                timeout=api["timeout_s"],
+            )
+            if resp.status_code in (408, 409, 429) or resp.status_code >= 500:
+                raise requests.HTTPError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+            resp.raise_for_status()
+            content = resp.json()["choices"][0]["message"]["content"]
+            return _extract_json(content)
+        except requests.HTTPError as e:
+            last = e
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code is not None and 400 <= code < 500 and code not in (408, 409, 429):
+                raise  # a bad request will not succeed on retry
+        except (requests.RequestException, ValueError, KeyError) as e:
+            last = e
+    raise RuntimeError(f"GPT call failed after retries: {last}")
 
 
 def build_or_load_segments(
@@ -579,7 +594,10 @@ def process_one(
     if content_score is None:
         judged = judge_content_and_onset(trial=trial, segments=segments, api=api)
         judged_content = True
-        content_score = float(judged.get("score") or 0)
+        try:  # GPT-4o content part is 0-4
+            content_score = min(4.0, max(0.0, float(judged.get("score"))))
+        except (TypeError, ValueError):
+            raise RuntimeError(f"content judge returned no usable score: {judged}")
         # optionally merge into content block if missing
         if scores.get("content", {}).get("score") is None:
             scores.setdefault("content", {})

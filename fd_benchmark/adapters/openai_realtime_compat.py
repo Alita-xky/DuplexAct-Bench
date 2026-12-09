@@ -42,6 +42,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import numpy as np
 import websockets
 
+from fd_benchmark.adapters.transcript import TranscriptAssembler
 from fd_benchmark.adapters.realtime_playback import RealtimePlaybackMixin
 from fd_benchmark.types import AudioChunk
 
@@ -183,6 +184,7 @@ class OpenAIRealtimeCompatAdapter(RealtimePlaybackMixin):
         self._closed = False
         self._profile: str | None = None
         self._text_fragments: list[str] = []
+        self._tx = TranscriptAssembler()
         self._fatal_error: BaseException | None = None
 
     # ------------------------------------------------------------------ connection
@@ -257,6 +259,7 @@ class OpenAIRealtimeCompatAdapter(RealtimePlaybackMixin):
         self._output_t_ms = 0
         self._closed = False
         self._text_fragments = []
+        self._tx = TranscriptAssembler()
         self._fatal_error = None
         self._session_ready.clear()
         self._session_update_sent = False
@@ -322,13 +325,9 @@ class OpenAIRealtimeCompatAdapter(RealtimePlaybackMixin):
                 elif self.ready_event and msg_type == self.ready_event:
                     self._session_ready.set()
                 elif msg_type in self.transcript_delta_types:
-                    delta = (msg.get("delta") or "").strip()
-                    if delta:
-                        self._text_fragments.append(delta)
+                    self._tx.delta(msg, msg_type)
                 elif msg_type in self.transcript_done_types:
-                    text = (msg.get("text") or msg.get("transcript") or "").strip()
-                    if text:
-                        self._text_fragments.append(text)
+                    self._tx.done(msg, msg_type)
                 elif msg_type in self.audio_delta_types:
                     audio_b64 = msg.get("delta")
                     if audio_b64:
@@ -407,4 +406,4 @@ class OpenAIRealtimeCompatAdapter(RealtimePlaybackMixin):
             await self._ws.close()
 
     def get_agent_transcript(self) -> str:
-        return "".join(self._text_fragments).strip()
+        return self._tx.text()

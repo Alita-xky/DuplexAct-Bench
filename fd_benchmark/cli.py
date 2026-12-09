@@ -5,7 +5,37 @@ import asyncio
 import json
 from pathlib import Path
 
+import os
+
 from fd_benchmark.pipeline import EvaluationPipeline, RunPhase, load_trial
+
+
+def _load_env_local(config_path: Path) -> list[Path]:
+    """Load ``<config>.env.local`` next to the config (``foo_bc_noidle.yaml`` also tries
+    ``foo.env.local``): ``KEY=value`` / ``export KEY=value`` lines; variables already set in
+    the environment win."""
+    stem = config_path.stem
+    names = [stem] + ([stem[: -len("_bc_noidle")]] if stem.endswith("_bc_noidle") else [])
+    loaded = []
+    for name in names:
+        p = config_path.parent / f"{name}.env.local"
+        if not p.is_file():
+            continue
+        for line in p.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):].strip()
+            key, sep, val = line.partition("=")
+            if not sep or not key.strip().isidentifier():
+                continue
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+                val = val[1:-1]
+            os.environ.setdefault(key.strip(), val)
+        loaded.append(p)
+    return loaded
 
 
 def main() -> None:
@@ -51,6 +81,7 @@ def main() -> None:
     elif args.score_only:
         phase = RunPhase.SCORE
 
+    _load_env_local(config_path)
     pipeline = EvaluationPipeline.from_config(config_path)
     trial = load_trial(trial_path)
     result = asyncio.run(pipeline.run_trial(trial, phase=phase))

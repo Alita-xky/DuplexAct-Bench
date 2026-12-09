@@ -97,6 +97,21 @@ def _subcat(category: str) -> str:
     return base
 
 
+def _as_bool(v) -> bool | None:
+    """JSON true/false, or the strings "true"/"false"/"yes"/"no" some replies use."""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    if isinstance(v, str):
+        t = v.strip().lower()
+        if t in ("true", "yes", "y", "1"):
+            return True
+        if t in ("false", "no", "n", "0"):
+            return False
+    return None
+
+
 def _lang_from_category(category: str) -> str:
     return "en" if category.endswith("_en") or "_en_" in category else "zh"
 
@@ -107,6 +122,7 @@ def load_segments(
     category: str,
     asr_url: str,
     allow_asr: bool,
+    language: str | None = None,
 ) -> tuple[list[dict], str]:
     """Return (segments, source). source: cache|built|scores_vad+asr|vad_no_asr|empty|asr_fail:..."""
     cache = trial_dir / ots.SEG_CACHE
@@ -114,8 +130,12 @@ def load_segments(
         try:
             cached = json.loads(cache.read_text(encoding="utf-8"))
             segs = cached.get("segments") or []
-            # require non-empty text; empty-string cache must not block ASR
-            if segs and all((s.get("text") or "").strip() for s in segs) and ots.segments_current(cached):
+            # fully transcribed under the current segmentation rule (an empty text means
+            # the ASR heard no words in that segment, not that ASR was skipped)
+            if segs and all("text" in s for s in segs) and ots.segments_current(cached):
+                for i, sg in enumerate(segs, 1):
+                    if sg.get("idx") is None:
+                        sg["idx"] = i
                 return segs, "cache"
         except Exception:
             pass
@@ -123,37 +143,12 @@ def load_segments(
     if not wav.is_file():
         return [], "empty"
 
-    # Prefer energy-VAD segments already used in timing eval (scores.json)
-    base_segs: list[dict] = []
-    src_base = "vad"
-    scores_p = trial_dir / "scores.json"
-    if scores_p.is_file():
-        try:
-            sc = json.loads(scores_p.read_text(encoding="utf-8"))
-            cwe = (sc.get("timing") or {}).get("correct_window_eval") or {}
-            for s in (cwe.get("agent_segments_energy_vad") if ots.segments_current(cwe) else None) or []:
-                base_segs.append(
-                    {
-                        "idx": s.get("idx"),
-                        "start_s": float(s["start_s"]),
-                        "end_s": float(s["end_s"]),
-                        "text": "",
-                    }
-                )
-            if base_segs:
-                src_base = "scores_vad"
-        except Exception:
-            base_segs = []
-
-    if not base_segs:
-        samples, sr = ots._read_wav_mono(wav)
-        raw = ots.energy_vad(samples, sr)
-        merged = ots.merge_segments(raw, ots.GAP_MERGE_S)
-        for i, s in enumerate(merged, 1):
-            s["idx"] = s.get("idx") or i
-            s.setdefault("text", "")
-            base_segs.append(s)
-        src_base = "local_vad"
+    # same segments as the on-time step: agent speech rule + 0.5 s merge, numbered from 1
+    samples, sr = ots._read_wav_mono(wav)
+    base_segs = ots.merge_segments(ots.energy_vad(samples, sr), ots.GAP_MERGE_S)
+    for s in base_segs:
+        s.setdefault("text", "")
+    src_base = "local_vad"
 
     if not base_segs:
         return [], "empty"
@@ -162,7 +157,7 @@ def load_segments(
         return base_segs, f"{src_base}_no_asr"
 
     try:
-        lang = _lang_from_category(category)
+        lang = language if language in ("en", "zh") else _lang_from_category(category)
         for s in base_segs:
             s["text"] = ots.asr_slice(
                 wav,
@@ -260,7 +255,7 @@ def judge_trial_segments(
             idx = int(j.get("idx"))
         except Exception:
             continue
-        yes = j.get("is_backchannel")
+        yes = _as_bool(j.get("is_backchannel"))
         if yes is None:
             lab = str(j.get("label") or "").strip().lower()
             yes = lab in ("yes", "y", "true", "backchannel")
@@ -304,10 +299,10 @@ def process_trial(
     if out_path.is_file() and not force:
         try:
             prev = json.loads(out_path.read_text(encoding="utf-8"))
-            if prev.get("protocol") == PROTOCOL or (
+            if not prev.get("error") and (prev.get("protocol") == PROTOCOL or (
                 prev.get("protocol") == PROTOCOL_V1
                 and not str(prev.get("category") or "").startswith("in_session")
-            ):
+            )):
                 prev.setdefault("model", model)
                 prev.setdefault("path", str(trial_dir.relative_to(ROOT)))
                 return prev
@@ -320,8 +315,11 @@ def process_trial(
     if len(parts) < 3:
         return None
     category, trial = parts[1], parts[2]
+    man = ots.find_manifest(trial_dir, model)
+    tr = json.loads(man.read_text(encoding="utf-8")) if man else {}
     segs, src = load_segments(
-        trial_dir, category=category, asr_url=asr_url, allow_asr=allow_asr
+        trial_dir, category=category, asr_url=asr_url, allow_asr=allow_asr,
+        language=tr.get("language"),
     )
     with_text = [s for s in segs if (s.get("text") or "").strip()]
     judgments: list[dict] = []
@@ -330,8 +328,6 @@ def process_trial(
         try:
             instruct = expected = ""
             if category.startswith("in_session"):
-                man = ots.find_manifest(trial_dir, model)
-                tr = json.loads(man.read_text(encoding="utf-8")) if man else {}
                 instruct = tr.get("instruct_text") or ""
                 expected = (tr.get("ground_truth") or {}).get("expected_agent_response") or ""
                 if not instruct:
@@ -347,6 +343,10 @@ def process_trial(
         except Exception as e:
             err = str(e)[:300]
 
+    if segs and not with_text and src.endswith("_no_asr") and err is None:
+        err = "agent segments were not transcribed (run with ASR)"
+    if src.startswith("asr_fail") and err is None:
+        err = src
     n_yes = sum(1 for j in judgments if j.get("is_backchannel"))
     payload = {
         "protocol": PROTOCOL,
@@ -529,7 +529,10 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--force", action="store_true")
-    ap.add_argument("--allow-asr", action="store_true", help="build missing segments via local ASR")
+    ap.add_argument("--allow-asr", action="store_true", default=True,
+                    help="transcribe segments without a cached transcript (default; kept for compatibility)")
+    ap.add_argument("--no-asr", dest="allow_asr", action="store_false",
+                    help="never call the ASR server; untranscribed trials are recorded with an error")
     ap.add_argument("--asr-url", default=os.environ.get("QWEN3_ASR_URL", "http://127.0.0.1:8003"))
     ap.add_argument(
         "--categories",
@@ -542,6 +545,10 @@ def main() -> int:
 
     _load_env()
     api = _api()
+    for m in args.models:  # systems beyond the paper's are reported too
+        if m not in MODELS:
+            MODELS.append(m)
+            MODEL_SHORT.setdefault(m, m)
     trials = collect_trial_dirs(list(args.models), categories=args.categories)
     if args.limit:
         trials = trials[: args.limit]

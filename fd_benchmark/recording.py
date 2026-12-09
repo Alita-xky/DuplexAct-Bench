@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ import numpy as np
 import soundfile as sf
 
 from fd_benchmark.adapters.base import DuplexModelAdapter
+from fd_benchmark.telemetry.agent_speech import ENERGY_THRESHOLD, FRAME_MS, MAX_GAP_MS
 from fd_benchmark.types import AudioChunk, TrialManifest
 
 DEFAULT_FILLER_NOISE_STD = 0.002
@@ -82,7 +84,7 @@ def chunks_to_timeline_pcm(
     min_samples = int(sample_rate * min_duration_s)
     max_end_ms = 0
     for c in chunks:
-        end_ms = c.t_ms + int(round(len(c.pcm) / 2 / sample_rate * 1000))
+        end_ms = int(np.ceil(c.t_ms + len(c.pcm) / 2 / sample_rate * 1000))
         if end_ms > max_end_ms:
             max_end_ms = end_ms
     min_end_ms = int(min_duration_s * 1000)
@@ -143,14 +145,42 @@ def _uses_agent_cutoff(trial: TrialManifest, mode: str) -> bool:
     return ct in {"pre_session", "in_session"}
 
 
-async def _sleep_chunk(chunk_ms: int, realtime_factor: float) -> None:
-    await asyncio.sleep(max(0.0, chunk_ms / 1000.0 * realtime_factor))
+class _SustainedAgentSpeech:
+    """Length of the agent's current speech run on the session clock.
+
+    Uses the benchmark's agent-speech rule (30 ms frames, RMS >= 400, pauses up to
+    150 ms bridged), so "the agent has been speaking for 1 s" means the same thing
+    here as in scoring.
+    """
+
+    def __init__(self) -> None:
+        self.run_start_ms: float | None = None
+        self.last_loud_end_ms: float | None = None
+
+    def update(self, chunks: list[AudioChunk]) -> float:
+        for c in chunks:
+            pcm = np.frombuffer(c.pcm, dtype=np.int16).astype(np.float64)
+            frame = max(1, int(c.sample_rate * FRAME_MS / 1000))
+            for i in range(0, len(pcm), frame):
+                fr = pcm[i : i + frame]
+                if len(fr) == 0 or float(np.sqrt(np.mean(fr * fr))) < ENERGY_THRESHOLD:
+                    continue
+                t0 = c.t_ms + i * 1000.0 / c.sample_rate
+                t1 = t0 + len(fr) * 1000.0 / c.sample_rate
+                if self.last_loud_end_ms is None or t0 - self.last_loud_end_ms > MAX_GAP_MS:
+                    self.run_start_ms = t0
+                self.last_loud_end_ms = max(t1, self.last_loud_end_ms or t1)
+        return self.current_ms()
+
+    def current_ms(self) -> float:
+        if self.run_start_ms is None or self.last_loud_end_ms is None:
+            return 0.0
+        return self.last_loud_end_ms - self.run_start_ms
 
 
-def _chunk_duration_ms(chunk: AudioChunk) -> int:
-    if chunk.sample_rate <= 0:
-        return 0
-    return max(1, int(round(len(chunk.pcm) / 2 / chunk.sample_rate * 1000)))
+def _chunk_exact_ms(chunk: AudioChunk) -> float:
+    """Duration in ms without rounding (chunk sizes need not be whole milliseconds)."""
+    return len(chunk.pcm) / 2 / chunk.sample_rate * 1000.0
 
 
 async def _drain_adapter_output(
@@ -178,7 +208,7 @@ async def _drain_adapter_output(
     arrival = int(session_t_ms)
     if agent_chunks:
         last = agent_chunks[-1]
-        last_end = int(last.t_ms) + _chunk_duration_ms(last)
+        last_end = last.t_ms + _chunk_exact_ms(last)
         t = last_end if arrival - last_end <= gap_tolerance_ms else arrival
     else:
         t = arrival
@@ -187,7 +217,7 @@ async def _drain_adapter_output(
             AudioChunk(pcm=c.pcm, sample_rate=c.sample_rate, t_ms=t)
         )
         agent_chunks.append(stamped[-1])
-        t += _chunk_duration_ms(c)
+        t += _chunk_exact_ms(c)  # fractional ms: contiguous audio stays sample-contiguous
     return stamped
 
 
@@ -213,7 +243,7 @@ async def _apply_barge_in(
     kept: list[AudioChunk] = []
     dropped_ms = 0
     for c in agent_chunks:
-        d = _chunk_duration_ms(c)
+        d = _chunk_exact_ms(c)
         if c.t_ms >= now_ms:
             dropped_ms += d
             continue
@@ -350,7 +380,8 @@ async def record_trial(
     chunk_ms: int = 80,
     realtime_factor: float = 1.0,
     tail_wait_s: float = 12.0,
-    user_cutoff_after_agent_s: float = 1.5,
+    user_cutoff_after_agent_s: float = 0.0,
+    user_cutoff_min_agent_speech_s: float = 1.0,
     agent_speech_energy_threshold: float = 800.0,
     filler_noise_std: float = DEFAULT_FILLER_NOISE_STD,
     agent_silence_hang_s: float = 2.5,
@@ -372,18 +403,27 @@ async def record_trial(
       ``keyword_anchor_timeout_s``, default 25s) → play interrupt; then quiet stop.
     - Agent output chunks are re-stamped to the feeder session clock so
       user_input / agent_output / mixture share one timeline for all adapters.
+    - Agent Interruption (pre-/in-session): once the agent has been speaking
+      continuously for ``user_cutoff_min_agent_speech_s`` (default 1 s; short
+      sounds such as "mm" do not count), the rest of the user audio is replaced by
+      low noise, ``user_cutoff_after_agent_s`` later (default 0): the user yields.
     """
     trial_dir.mkdir(parents=True, exist_ok=True)
     mode = stream_mode_for_trial(trial)
     apply_cutoff = _uses_agent_cutoff(trial, mode)
-    rng = np.random.default_rng(abs(hash(trial.trial_id)) % (2**31 - 1))
+    rng = np.random.default_rng(zlib.crc32(trial.trial_id.encode("utf-8")))
 
     user_main = resolve_audio_path(
         root, trial.user_input_audio_path or trial.user_audio_path
     )
+    declared_user = trial.user_input_audio_path or trial.user_audio_path
+    if declared_user and (user_main is None or not user_main.is_file()):
+        raise FileNotFoundError(
+            f"{trial.trial_id}: user audio not found: {declared_user} (resolved under {root})"
+        )
     if user_main is not None and user_main.is_file():
         user_pcm = load_wav_int16(user_main, sample_rate)
-    else:
+    else:  # trials without user speech (e.g. Proactive Initiation pre-session)
         user_pcm = mild_noise_pcm(
             int(sample_rate * max(1.0, min(tail_wait_s, 3.0))),
             std=filler_noise_std,
@@ -394,6 +434,10 @@ async def record_trial(
     interrupt_path = resolve_audio_path(root, trial.interrupt_utterance_audio_path)
     if interrupt_path and interrupt_path.is_file():
         interrupt_pcm = load_wav_int16(interrupt_path, sample_rate)
+    elif trial.interrupt_utterance_audio_path:
+        raise FileNotFoundError(
+            f"{trial.trial_id}: interrupt audio not found: {trial.interrupt_utterance_audio_path}"
+        )
 
     profile = trial.profile_text if trial.condition_type == "pre_session" else None
     await adapter.start_session(profile=profile)
@@ -406,6 +450,9 @@ async def record_trial(
     gap_tolerance_ms = int(round(agent_gap_tolerance_s * 1000))
     agent_started = False
     user_cutoff_at_ms: int | None = None
+    sustained = _SustainedAgentSpeech()
+    min_agent_speech_ms = max(0.0, user_cutoff_min_agent_speech_s * 1000.0)
+    cutoff_trigger_ms: float | None = None
 
     phase2_started = False
     phase2_start_ms: int | None = None
@@ -463,6 +510,20 @@ async def record_trial(
         else None
     )
 
+    loop = asyncio.get_running_loop()
+    pace_t0 = loop.time()
+    pace_n = 0
+
+    async def _pace() -> None:
+        """Sleep until the next chunk is due: chunk n is sent at t0 + n * chunk_ms."""
+        nonlocal pace_n
+        pace_n += 1
+        if realtime_factor <= 0:
+            await asyncio.sleep(0)
+            return
+        due = pace_t0 + pace_n * chunk_ms / 1000.0 * realtime_factor
+        await asyncio.sleep(max(0.0, due - loop.time()))
+
     # --- Phase 1: stream primary user wav ---
     phase1_hit_session_cap = False
     early_stop_reason = "pending"
@@ -474,7 +535,6 @@ async def record_trial(
 
         if (
             apply_cutoff
-            and agent_started
             and user_cutoff_at_ms is not None
             and chunk.t_ms >= user_cutoff_at_ms
         ):
@@ -488,12 +548,16 @@ async def record_trial(
 
         drained = await _send_user(chunk)
         if _any_loud(drained, agent_speech_energy_threshold):
-            if not agent_started:
-                agent_started = True
-                if apply_cutoff:
-                    user_cutoff_at_ms = chunk.t_ms + int(
-                        user_cutoff_after_agent_s * 1000
-                    )
+            agent_started = True
+        if apply_cutoff and user_cutoff_at_ms is None:
+            run_ms = sustained.update(drained)
+            if sustained.run_start_ms is not None and run_ms >= min_agent_speech_ms:
+                # audio that arrives in bursts is scheduled ahead of the feeder clock:
+                # cut when the agent has actually played 1 s, not when it arrived
+                cutoff_trigger_ms = sustained.run_start_ms + min_agent_speech_ms
+                user_cutoff_at_ms = int(max(chunk.t_ms, cutoff_trigger_ms)) + int(
+                    user_cutoff_after_agent_s * 1000
+                )
 
         if mode == "keyword_two_phase" and not phase2_started and anchor:
             if _anchor_ready(chunk.t_ms):
@@ -501,10 +565,10 @@ async def record_trial(
                 phase2_start_ms = chunk.t_ms
                 anchor_hit = True
                 phase2_trigger = "anchor"
-                await _sleep_chunk(chunk_ms, realtime_factor)
+                await _pace()
                 break
 
-        await _sleep_chunk(chunk_ms, realtime_factor)
+        await _pace()
 
     hang_chunks = max(1, int(round(agent_silence_hang_s * 1000 / chunk_ms)))
     idle_chunks = max(1, int(round(post_wav_idle_s * 1000 / chunk_ms)))
@@ -593,7 +657,7 @@ async def record_trial(
                 agent_speaking = False
 
         if mode == "keyword_two_phase" and not phase2_started:
-            await _sleep_chunk(chunk_ms, realtime_factor)
+            await _pace()
             continue
 
         if interrupt_done if mode == "keyword_two_phase" else True:
@@ -612,7 +676,7 @@ async def record_trial(
                 early_stop_reason = "wav_done_agent_quiet"
                 break
 
-        await _sleep_chunk(chunk_ms, realtime_factor)
+        await _pace()
 
     final_t = user_chunks[-1].t_ms if user_chunks else 0
     await _drain_adapter_output(
@@ -660,6 +724,8 @@ async def record_trial(
         "apply_agent_cutoff": apply_cutoff,
         "user_cutoff_at_ms": user_cutoff_at_ms,
         "user_cutoff_after_agent_s": user_cutoff_after_agent_s,
+        "user_cutoff_min_agent_speech_s": user_cutoff_min_agent_speech_s,
+        "user_cutoff_trigger_ms": cutoff_trigger_ms,
         "filler_noise_std": filler_noise_std,
         "agent_silence_hang_s": agent_silence_hang_s,
         "post_wav_idle_s": post_wav_idle_s,

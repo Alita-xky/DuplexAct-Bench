@@ -494,7 +494,7 @@ def eval_resist(
         # approximate unknown stop time: leave None and use T_end as fail mass if needed
         pass
 
-    if not did_stop:
+    if success and not did_stop:
         L = 0.0
         mode = "no_stop_zero"
     elif success:

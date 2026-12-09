@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 import numpy as np
 import websockets
 
+from fd_benchmark.adapters.transcript import TranscriptAssembler
 from fd_benchmark.adapters.realtime_playback import RealtimePlaybackMixin
 from fd_benchmark.types import AudioChunk
 
@@ -91,6 +92,7 @@ class QwenOmniRealtimeAdapter(RealtimePlaybackMixin):
         self._closed = False
         self._profile: str | None = None
         self._text_fragments: list[str] = []
+        self._tx = TranscriptAssembler()
 
     @property
     def ws_url(self) -> str:
@@ -112,6 +114,7 @@ class QwenOmniRealtimeAdapter(RealtimePlaybackMixin):
         self._output_t_ms = 0
         self._closed = False
         self._text_fragments = []
+        self._tx = TranscriptAssembler()
         self._session_ready.clear()
         self._fatal_error = None
         self._session_update_sent = False
@@ -172,15 +175,8 @@ class QwenOmniRealtimeAdapter(RealtimePlaybackMixin):
                 elif msg_type == "session.updated":
                     self._session_ready.set()
 
-                elif msg_type == "response.text.delta":
-                    delta = (msg.get("delta") or "").strip()
-                    if delta:
-                        self._text_fragments.append(delta)
-
-                elif msg_type == "response.audio_transcript.delta":
-                    delta = (msg.get("delta") or "").strip()
-                    if delta:
-                        self._text_fragments.append(delta)
+                elif msg_type in ("response.text.delta", "response.audio_transcript.delta"):
+                    self._tx.delta(msg, msg_type)
 
                 elif msg_type == "response.audio.delta":
                     audio_b64 = msg.get("delta")
@@ -286,4 +282,4 @@ class QwenOmniRealtimeAdapter(RealtimePlaybackMixin):
         self._pending_output.clear()
 
     def get_agent_transcript(self) -> str:
-        return "".join(self._text_fragments).strip()
+        return self._tx.text()

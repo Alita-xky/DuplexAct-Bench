@@ -15,5 +15,5 @@ else
   ARGS+=(--record-only)
 fi
 
-"$FD_BENCH_ENV/bin/pip" install -q 'websockets>=12.0' 2>/dev/null || true
-"$FD_BENCH_ENV/bin/python" -m fd_benchmark.cli "${ARGS[@]}"
+"$FD_PY" -m pip install -q 'websockets>=12.0' 2>/dev/null || true
+"$FD_PY" -m fd_benchmark.cli "${ARGS[@]}"

@@ -47,9 +47,23 @@ def load_done(out_path: Path) -> set[str]:
             except json.JSONDecodeError:
                 continue
             key = r.get("key") or f"{r.get('model')}|{r.get('suite')}|{r.get('trial_id')}"
-            if r.get("ok") or r.get("error"):
+            # only successful results count as done: failed rows are retried, and a row
+            # whose wav was re-recorded since (different size / mtime) is redone
+            stamp = r.get("wav_stamp")  # rows written before stamps existed are trusted
+            if r.get("ok") and (stamp is None or _wav_stamp(r.get("agent_wav")) in (None, stamp)):
                 done.add(key)
+            else:
+                done.discard(key)
     return done
+
+
+def _wav_stamp(path: str | None) -> str | None:
+    """size:mtime of the agent wav, or None when it cannot be checked."""
+    try:
+        st = Path(path).stat() if path else None
+    except OSError:
+        return None
+    return None if st is None else f"{st.st_size}:{int(st.st_mtime)}"
 
 
 def patch_scores(job: dict, payload: dict) -> None:
@@ -125,7 +139,18 @@ def main() -> int:
         return 0
 
     import torch
-    from anyaudio_judge import AnyAudioJudge
+
+    jroot = os.environ.get("ANYAUDIO_JUDGE_ROOT")
+    for cand in ([jroot, os.path.join(jroot, "src")] if jroot else []):
+        if os.path.isdir(cand) and cand not in sys.path:
+            sys.path.insert(0, cand)
+    try:
+        from anyaudio_judge import AnyAudioJudge
+    except ImportError as e:
+        raise SystemExit(
+            f"cannot import anyaudio_judge ({e}): install the AnyAudio-Judge package or set "
+            "ANYAUDIO_JUDGE_ROOT to its checkout (see docs/PIPELINE.md, Scoring services)"
+        )
 
     t_load = time.time()
     judge = AnyAudioJudge.from_pretrained(
@@ -147,6 +172,7 @@ def main() -> int:
                 "trial_id": job["trial_id"],
                 "tone_target": tone,
                 "agent_wav": wav,
+                "wav_stamp": _wav_stamp(wav),
             }
             try:
                 if not Path(wav).exists():

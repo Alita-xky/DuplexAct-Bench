@@ -20,6 +20,26 @@ segment lists record this rule and are rebuilt from the audio when they were mad
 For a new system, the short version is the table in
 [Computing the tables for a new system](#computing-the-tables-for-a-new-system).
 
+### Scoring services
+
+Two local services are needed besides the GPT-4o API.
+
+* **ASR server** (agent transcripts, steps 2, 5a, 7). The paper used Qwen3-ASR-0.6B
+  (`Qwen/Qwen3-ASR-0.6B`). Any ASR works that offers this HTTP interface at `QWEN3_ASR_URL`
+  (default `http://127.0.0.1:8003`):
+  * `GET /health` answers 200;
+  * `POST /v1/audio/transcriptions` takes a multipart field `file` (16 kHz mono 16-bit wav) and
+    a form field `language` (`en` or `zh`), and returns JSON `{"text": "<transcript>"}`.
+
+  `scripts/start_qwen3_asr.sh` starts such a service from `QWEN3_ASR_DIR` (a directory with
+  `server.py` and `.venv`; not part of this repository) on GPU `ASR_GPU`.
+* **AnyAudio-Judge-7B** (prosody part of Content, step 4): the `anyaudio_judge` package must be
+  importable (installed, or a checkout at `ANYAUDIO_JUDGE_ROOT`), with the weights in
+  `ANYAUDIO_JUDGE_MODEL_DIR`; one GPU.
+
+Judge calls that fail (network, rate limit, unparsable answer) are retried and, if they still
+fail, recorded with an error and redone on the next run; they never count as a judged result.
+
 ## 1. Record
 
 | Step | Command | Inputs | Outputs |
@@ -87,7 +107,7 @@ Content (0-5) of a trial = GPT-4o content (0-4) + tone `p_yes` (0-1); it passes 
 
 | Step | Command | Outputs | Feeds |
 |---|---|---|---|
-| 7a backchannel judge | `python3 scripts/batch_bc_segment_is_backchannel.py --models M` (GPT-4o decides per agent speech segment whether it is a backchannel; In-session trials also see the spoken instruction) | `bc_segment_is_backchannel.json` per trial | 7b, 7c |
+| 7a backchannel judge | `python3 scripts/batch_bc_segment_is_backchannel.py --models M` (GPT-4o decides per agent speech segment whether it is a backchannel; In-session trials also see the spoken instruction; segments and transcripts come from step 5a, or are transcribed with the ASR server) | `bc_segment_is_backchannel.json` per trial | 7b, 7c |
 | 7b BCR | `python3 scripts/build_bc_bcr_table.py --models M` (success = at least one segment judged a backchannel AND Content (0-5) >= 2.5) | `annotations/bc_joint_table2_yes_and_content05.{json,md}`, `_details.jsonl` | **Table 2** Agent Backchannel |
 | 7c system maps | `python3 scripts/build_bas_inputs.py --models M` | `annotations/bc_agent_yes_1s_windows_all_subcats.{json,jsonl,md}` | 7d |
 | 7d BAS | `python3 scripts/compute_bas.py [--out DIR]` | `outputs/bas/bas_per_trial.csv`, `bas_by_model.csv`, `bas_summary.md` | **Table 3** BAS |

@@ -38,7 +38,7 @@ DEFAULT_MODELS = [
 ]
 
 ANNOT_NAME = "agent_interrupt_response_annot.json"
-MIN_CLEAR_GAP_S = 0.40
+MIN_CLEAR_GAP_S = 0.50  # same as batch_custom_success_v2.GAP_S: shorter pauses go to the semantic-turn judge
 
 
 def _load_env_local() -> None:

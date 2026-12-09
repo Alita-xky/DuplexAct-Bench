@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 import numpy as np
 import websockets
 
+from fd_benchmark.adapters.transcript import TranscriptAssembler
 from fd_benchmark.adapters.realtime_playback import RealtimePlaybackMixin
 from fd_benchmark.types import AudioChunk
 
@@ -105,6 +106,7 @@ class NemotronVoiceChatAdapter(RealtimePlaybackMixin):
         self._closed = False
         self._profile: str | None = None
         self._text_fragments: list[str] = []
+        self._tx = TranscriptAssembler()
         self._transcript_mode: str | None = None
 
     def _require_credentials(self) -> None:
@@ -170,6 +172,7 @@ class NemotronVoiceChatAdapter(RealtimePlaybackMixin):
         self._output_t_ms = 0
         self._closed = False
         self._text_fragments = []
+        self._tx = TranscriptAssembler()
         self._transcript_mode = None
         self._session_ready.clear()
         self._fatal_error = None
@@ -256,15 +259,7 @@ class NemotronVoiceChatAdapter(RealtimePlaybackMixin):
                         continue
                     else:
                         self._transcript_mode = "text"
-                    piece = (
-                        msg.get("delta")
-                        or msg.get("text")
-                        or msg.get("transcript")
-                        or ""
-                    )
-                    piece = str(piece)
-                    if piece:
-                        self._text_fragments.append(piece)
+                    self._tx.delta(msg, msg_type)
 
                 elif msg_type in {
                     "response.output_audio_transcript.done",
@@ -277,10 +272,7 @@ class NemotronVoiceChatAdapter(RealtimePlaybackMixin):
                         self._transcript_mode = "audio"
                     elif getattr(self, "_transcript_mode", None) == "audio":
                         continue
-                    text = str(msg.get("text") or msg.get("transcript") or "").strip()
-                    if text:
-                        # Finalized blob replaces incremental fragments.
-                        self._text_fragments = [text]
+                    self._tx.done(msg, msg_type)  # replaces this item's deltas only
 
                 elif msg_type in {"response.output_audio.delta", "response.audio.delta"}:
                     audio_b64 = msg.get("delta")
@@ -381,4 +373,4 @@ class NemotronVoiceChatAdapter(RealtimePlaybackMixin):
         self._pending_output.clear()
 
     def get_agent_transcript(self) -> str:
-        return "".join(self._text_fragments).strip()
+        return self._tx.text()
