@@ -26,7 +26,7 @@ function contentText(t) {
 
 function systemCard(t) {
   const transcript = t.transcript
-    ? `<p class="ex-transcript">${esc(t.transcript)}</p>`
+    ? `<details class="ex-asr"><summary>Qwen’s transcript (ASR)</summary><p class="ex-transcript">${esc(t.transcript)}</p></details>`
     : `<p class="ex-transcript muted">No speech from Qwen.</p>`;
   return `<article class="ex-model ${t.bcr ? "good" : "bad"}">
     <div class="ex-model-head">
@@ -39,7 +39,6 @@ function systemCard(t) {
       <span><span class="lbl">Content</span>${t.content05 == null ? pill(null) : pill(t.content05 >= 2.5, "pass", "fail")} <span class="val">${esc(contentText(t))}</span></span>
       <span><span class="lbl">BCR</span>${pill(t.bcr, "pass", "fail")}</span>
     </div>
-    <p class="ex-why">${esc(t.note)}</p>
     ${transcript}
     ${t.transcript ? audioBlock(t.response_audio, "Qwen’s response") : ""}
     ${audioBlock(t.both_audio, "Both sides, as heard in the session")}
