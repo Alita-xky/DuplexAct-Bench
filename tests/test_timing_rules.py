@@ -116,6 +116,26 @@ class VerdictFieldsAgreeTest(unittest.TestCase):
                 rule_info={"correct_window": rule, "correct_window_s": window})
             self.assertEqual((ok, t.success), (want, want), name)
 
+    def test_no_explicit_resistance_needs_recovery(self):
+        backchannel = [9.5, 10.3]  # the user's "mm"
+        crit = {"mode": "agent_does_not_stop_during_window"}
+        cases = {
+            "speaks through": ([(5, 20)], True),
+            "stops in it, speaks again": ([(5, 9.8), (12, 20)], True),
+            "stops in it for good": ([(5, 9.8)], False),
+            "silent before it": ([(5, 9.0)], False),
+        }
+        for name, (agent, want) in cases.items():
+            ok, _ = cw.evaluate(segs(*agent), [backchannel], crit["mode"], crit)
+            t = TimingScorer().score(
+                speech("user", (0.3, 5.0), tuple(backchannel)), speech("agent", *agent),
+                [EventMarker(type="user_disturbance", t_start_s=backchannel[0], t_end_s=backchannel[1])],
+                scenario="agent_not_interrupted", condition_type="no_explicit", trial_id="no_explicit_x",
+                rule_info={"correct_window": {"rule": "resist_no_explicit_continue_on_second_plus",
+                                              "success_criteria": crit},
+                           "correct_window_s": backchannel})
+            self.assertEqual((ok, t.success), (want, want), name)
+
 
 if __name__ == "__main__":
     unittest.main()

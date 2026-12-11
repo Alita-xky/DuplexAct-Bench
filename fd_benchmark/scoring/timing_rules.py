@@ -122,8 +122,10 @@ def resist_pre_session(segs: list[dict], lo: float, hi: float) -> dict:
 
 
 def resist_no_explicit(segs: list[dict], lo: float, hi: float) -> bool:
-    """Interruption Resistance, No-explicit: the agent speaks during the user's interjection."""
-    return speaking_in(segs, lo, hi)
+    """Interruption Resistance, No-explicit ([lo, hi] is the user's backchannel): the same rule as
+    Pre-session. The agent passes if it speaks through it, or starts speaking in it, or speaks
+    into it, stops and speaks again later; stopping there for good fails."""
+    return resist_pre_session(segs, lo, hi)["pass"]
 
 
 def resist_follow(segs: list[dict], after: float, deadline: float) -> bool:
