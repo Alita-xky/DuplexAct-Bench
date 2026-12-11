@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from fd_benchmark.pipeline import EvaluationPipeline, load_trial  # noqa: E402
+from fd_benchmark.telemetry.timing import rule_info_for  # noqa: E402
 from fd_benchmark.types import SpeechSegment, TelemetryResult  # noqa: E402
 
 CORE = {
@@ -22,6 +23,11 @@ CORE = {
 }
 RESULTS = ROOT / "results/doubao_realtime/doubao_realtime"
 CONFIG = ROOT / "configs/content_eval_openai.yaml"
+
+
+def _session_meta(trial_dir: Path) -> dict:
+    p = trial_dir / "session_meta.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
 
 def main() -> None:
@@ -54,6 +60,7 @@ def main() -> None:
             scenario=str(trial.scenario),
             condition_type=str(trial.condition_type),
             trial_id=trial.trial_id,
+            rule_info=rule_info_for(trial, _session_meta(trial_dir)),
         )
 
         if scores_path.is_file():

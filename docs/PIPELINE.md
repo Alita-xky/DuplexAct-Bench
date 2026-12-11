@@ -34,7 +34,9 @@ Two local services are needed besides the GPT-4o API.
   `scripts/qwen3_asr_server.py` is such a service: Qwen3-ASR-0.6B (`Qwen/Qwen3-ASR-0.6B-hf`)
   through transformers (a release that includes `Qwen3ASRForConditionalGeneration`, plus
   `fastapi`, `uvicorn`, `python-multipart`); long recordings are cut at quiet frames into pieces
-  of at most 28 s. `scripts/start_qwen3_asr.sh` starts it in the background on card `ASR_GPU`
+  of at most 28 s; the language is detected by the model (the `language` field is a hint used
+  only with `ASR_FORCE_LANGUAGE=1`), so an answer in the other language is transcribed as spoken.
+  `scripts/start_qwen3_asr.sh` starts it in the background on card `ASR_GPU`
   (CUDA or Ascend; Python from `ASR_PY`, else `FD_PY`, else `python3`; local weights via
   `ASR_LOCAL_DIR`), or starts `$QWEN3_ASR_DIR/server.py` with its `.venv` when that exists.
 * **AnyAudio-Judge-7B** (prosody part of Content, step 4): the `anyaudio_judge` package must be
@@ -105,7 +107,7 @@ Content (0-5) of a trial = GPT-4o content (0-4) + tone `p_yes` (0-1); it passes 
 | Step | Command | Outputs | Feeds |
 |---|---|---|---|
 | 6a | `python3 scripts/aggregate_delay_metrics.py [--models ...]` | `annotations/delay_metrics_report.jsonl`, `delay_metrics_tables.{json,md}` | input of 6b |
-| 6b | `python3 scripts/aggregate_timing_protocol.py` (paper systems), or `python3 scripts/aggregate_with_extra_models.py --models M [--with-paper-models]` (runs 6a + 6b for other folders) | `annotations/timing_protocol_report.jsonl` (per trial: success, L, `content05`, `tone_p_yes`, `bcr_success`), `timing_protocol_tables.{json,md}`, `bcr_by_cell.{json,md}` | **Table 2** BCR of Agent Interruption, User Interruption, Interruption Resistance, Active Silence, Proactive Initiation (P / I / IInt / ISing / N); **Table 3** L |
+| 6b | `python3 scripts/aggregate_timing_protocol.py` (paper systems), or `python3 scripts/aggregate_with_extra_models.py --models M [--with-paper-models]` (runs 6a + 6b for other folders) | `annotations/timing_protocol_report.jsonl` (per trial: success, L, `content05`, `tone_p_yes`, `bcr_success`), the same verdict in each trial's `scores.json: timing_protocol` (the final one; the other verdict fields of scores.json are its inputs and follow the same rules, `fd_benchmark/scoring/timing_rules.py`), `timing_protocol_tables.{json,md}`, `bcr_by_cell.{json,md}` | **Table 2** BCR of Agent Interruption, User Interruption, Interruption Resistance, Active Silence, Proactive Initiation (P / I / IInt / ISing / N); **Table 3** L |
 | 6c | `python3 scripts/build_content05_table.py --models M` | `annotations/content_score_0_5_with_tone.{json,md}` | **Table 3** C |
 
 ## 7. Agent Backchannel: BCR and BAS

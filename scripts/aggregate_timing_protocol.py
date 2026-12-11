@@ -557,6 +557,28 @@ def _load_delay_index() -> dict[tuple[str, str], dict]:
     return idx
 
 
+_EXCLUDED_UI: list[str] = []
+_ROW_ID_KEYS = ("model", "behaviour", "category", "trial", "path")
+
+
+def write_back(rows: list[dict[str, Any]]) -> int:
+    """Store each trial's final verdict in its scores.json (``timing_protocol``): the success,
+    L and BCR that enter the tables. User Interruption trials outside the Valid set say so."""
+    n = 0
+    items = [(r["path"], {k: v for k, v in r.items() if k not in _ROW_ID_KEYS}) for r in rows]
+    items += [(p, {"valid": False, "success": None, "L": None, "bcr_success": None,
+                   "excluded": "agent not speaking at the barge-in onset"}) for p in _EXCLUDED_UI]
+    for path_rel, verdict in items:
+        sp = ROOT / path_rel / "scores.json"
+        doc = adm._load_json(sp) if sp.is_file() else None
+        if not isinstance(doc, dict):
+            continue
+        doc["timing_protocol"] = {**verdict, "source": "scripts/aggregate_timing_protocol.py"}
+        sp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        n += 1
+    return n
+
+
 def collect_rows() -> list[dict[str, Any]]:
     delay_idx = _load_delay_index()
     rows: list[dict[str, Any]] = []
@@ -613,6 +635,7 @@ def collect_rows() -> list[dict[str, Any]]:
                     D=D,
                 )
                 if m is None:
+                    _EXCLUDED_UI.append(path_rel)
                     continue  # non-Valid: not in success or L
                 rows.append({**base, **m})
             elif scenario == "not_interrupted_by_user":
@@ -862,6 +885,7 @@ def main() -> int:
         encoding="utf-8",
     )
     print(f"wrote {OUT_JSONL}", flush=True)
+    print(f"verdicts written to {write_back(rows)} scores.json (timing_protocol)", flush=True)
     agg = aggregate(rows)
     OUT_JSON.write_text(json.dumps(agg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {OUT_JSON}", flush=True)

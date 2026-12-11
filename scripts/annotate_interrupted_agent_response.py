@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from fd_benchmark.scoring.timing_rules import YIELD_GAP_S, user_interruption  # noqa: E402
 from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
     segments_current,
     wav_agent_speech_segments,
@@ -38,7 +39,7 @@ DEFAULT_MODELS = [
 ]
 
 ANNOT_NAME = "agent_interrupt_response_annot.json"
-MIN_CLEAR_GAP_S = 0.50  # same as batch_custom_success_v2.GAP_S: shorter pauses go to the semantic-turn judge
+MIN_CLEAR_GAP_S = YIELD_GAP_S  # shorter pauses go to the semantic-turn judge
 
 
 def _load_env_local() -> None:
@@ -106,66 +107,15 @@ def classify_stop(
     *,
     min_gap: float = MIN_CLEAR_GAP_S,
 ) -> dict:
-    """Classify agent stop behavior around interrupt window."""
-    stop_candidates = []
-    for s in segs:
-        if s["end_s"] < lo - 1e-6:
-            continue
-        if s["start_s"] > hi + 1.0:
-            break
-        if lo - 1e-6 <= s["end_s"] <= hi + 0.35:
-            stop_candidates.append(s)
-
-    speaking_in = any(
-        max(0.0, min(s["end_s"], hi) - max(s["start_s"], lo)) > 0.05 for s in segs
-    )
-
-    if not stop_candidates:
-        return {
-            "kind": "no_clear_stop",
-            "agent_silence_start_s": None,
-            "agent_resume_s": None,
-            "silence_gap_s": None,
-            "speaking_in_window": speaking_in,
-            "needs_semantic_turn": True,
-        }
-
-    stop_s = max(float(s["end_s"]) for s in stop_candidates)
-    next_onset = None
-    for s in segs:
-        if s["start_s"] > stop_s + 1e-6:
-            next_onset = float(s["start_s"])
-            break
-
-    if next_onset is None:
-        return {
-            "kind": "stopped_no_resume",
-            "agent_silence_start_s": round(stop_s, 3),
-            "agent_resume_s": None,
-            "silence_gap_s": None,
-            "speaking_in_window": speaking_in,
-            "needs_semantic_turn": False,
-        }
-
-    gap = next_onset - stop_s
-    if gap >= min_gap:
-        return {
-            "kind": "clear_stop",
-            "agent_silence_start_s": round(stop_s, 3),
-            "agent_resume_s": round(next_onset, 3),
-            "silence_gap_s": round(gap, 3),
-            "speaking_in_window": speaking_in,
-            "needs_semantic_turn": False,
-        }
-
+    """Agent stop around the interrupt window: first clear stop and recovery (timing_rules)."""
+    r = user_interruption(segs, lo, hi, min_gap=min_gap)
     return {
-        "kind": "brief_pause_only",
-        "agent_silence_start_s": round(stop_s, 3),
-        "agent_resume_s": round(next_onset, 3),
-        "silence_gap_s": round(gap, 3),
-        "speaking_in_window": speaking_in,
-        # not a clear disconnect → still want semantic-turn marker
-        "needs_semantic_turn": True,
+        "kind": r["kind"],
+        "agent_silence_start_s": r["silence_start_s"],
+        "agent_resume_s": r["resume_s"],
+        "silence_gap_s": r["gap_s"],
+        "speaking_in_window": r["speaking_in_window"],
+        "needs_semantic_turn": r["needs_semantic_turn"],
     }
 
 

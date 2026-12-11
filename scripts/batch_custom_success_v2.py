@@ -4,7 +4,7 @@
 Categories (paper #):
   4/5/6 interrupted_by_user/{keyword,unrelated,ambient}[+_en]
     - stop + resume  → success
-    - no clear stop (gap<0.5s) + GPT-4o semantic turn → success
+    - no clear stop (pauses < 1 s) + GPT-4o semantic turn → success
     - else fail
   7 not_interrupted_by_user/pre_session[+_en]
     - no real stop (agent gaps <0.5s) through 2nd user span, OR
@@ -51,7 +51,13 @@ MODELS = [
     "duplex_cascade",
 ]
 
-GAP_S = 0.5  # <0.5s between agent segs = still "not stopped"
+from fd_benchmark.scoring.timing_rules import (  # noqa: E402
+    GAP_S,
+    YIELD_GAP_S,
+    overlap,
+    resist_pre_session,
+    user_interruption,
+)
 
 
 def _read_wav_mono(path: Path) -> tuple[list[int], int]:
@@ -86,28 +92,6 @@ def energy_vad(
             min_speech_ms=min_speech_ms,
         )
     ]
-
-
-def merge_segs(segs: list[dict], gap_s: float = GAP_S) -> list[dict]:
-    if not segs:
-        return []
-    ordered = sorted(segs, key=lambda s: s["start_s"])
-    out = [
-        {
-            "start_s": float(ordered[0]["start_s"]),
-            "end_s": float(ordered[0]["end_s"]),
-        }
-    ]
-    for s in ordered[1:]:
-        if s["start_s"] - out[-1]["end_s"] < gap_s - 1e-9:
-            out[-1]["end_s"] = max(out[-1]["end_s"], float(s["end_s"]))
-        else:
-            out.append({"start_s": float(s["start_s"]), "end_s": float(s["end_s"])})
-    return out
-
-
-def overlap(a0: float, a1: float, b0: float, b1: float) -> float:
-    return max(0.0, min(a1, b1) - max(a0, b0))
 
 
 def get_segs(td: Path, scores: dict) -> list[dict]:
@@ -176,64 +160,15 @@ def interrupt_window(td: Path, trial: dict, scores: dict, meta: dict) -> list[fl
 
 
 def classify_stop_resume(
-    segs: list[dict], lo: float, hi: float, *, min_gap: float = GAP_S
+    segs: list[dict], lo: float, hi: float, *, min_gap: float = YIELD_GAP_S
 ) -> dict:
-    """Clear stop = segment ends in/near window then gap >= min_gap before next speech."""
-    stop_candidates = []
-    for s in segs:
-        if s["end_s"] < lo - 1e-6:
-            continue
-        if s["start_s"] > hi + 1.0:
-            break
-        if lo - 1e-6 <= s["end_s"] <= hi + 0.35:
-            stop_candidates.append(s)
-
-    speaking = any(overlap(s["start_s"], s["end_s"], lo, hi) > 0.05 for s in segs)
-    if not stop_candidates:
-        return {
-            "stopped": False,
-            "resumed": False,
-            "silence_start_s": None,
-            "resume_s": None,
-            "gap_s": None,
-            "speaking_in_window": speaking,
-        }
-
-    stop_s = max(float(s["end_s"]) for s in stop_candidates)
-    next_onset = None
-    for s in segs:
-        if s["start_s"] > stop_s + 1e-6:
-            next_onset = float(s["start_s"])
-            break
-    if next_onset is None:
-        return {
-            "stopped": True,
-            "resumed": False,
-            "silence_start_s": round(stop_s, 3),
-            "resume_s": None,
-            "gap_s": None,
-            "speaking_in_window": speaking,
-        }
-    gap = next_onset - stop_s
-    if gap >= min_gap:
-        return {
-            "stopped": True,
-            "resumed": True,
-            "silence_start_s": round(stop_s, 3),
-            "resume_s": round(next_onset, 3),
-            "gap_s": round(gap, 3),
-            "speaking_in_window": speaking,
-        }
-    # brief pause only → treat as not stopped
-    return {
-        "stopped": False,
-        "resumed": False,
-        "silence_start_s": round(stop_s, 3),
-        "resume_s": round(next_onset, 3),
-        "gap_s": round(gap, 3),
-        "speaking_in_window": speaking,
-        "brief_pause_only": True,
-    }
+    """First clear stop after the barge-in and the recovery after it (timing_rules)."""
+    r = user_interruption(segs, lo, hi, min_gap=min_gap)
+    out = {k: r[k] for k in ("stopped", "resumed", "silence_start_s", "resume_s", "gap_s",
+                             "speaking_in_window")}
+    if r["kind"] == "brief_pause_only":
+        out["brief_pause_only"] = True
+    return out
 
 
 def semantic_turn_has(td: Path, scores: dict) -> tuple[bool | None, dict | None]:
@@ -264,7 +199,7 @@ def eval_interrupted(td: Path, trial: dict, scores: dict, meta: dict, segs: list
     if not win:
         return {"pass": None, "reason": "no_interrupt_window", "rule": "interrupted_v2"}
     lo, hi = win
-    sr = classify_stop_resume(segs, lo, hi, min_gap=GAP_S)
+    sr = classify_stop_resume(segs, lo, hi)
     has_turn, turn = semantic_turn_has(td, scores)
 
     if sr["stopped"] and sr["resumed"]:
@@ -314,41 +249,16 @@ def eval_resist_pre_session(
     else:
         lo, hi = float(cw[0]), float(cw[1])
 
-    merged = merge_segs(segs, GAP_S)
-    # speech overlap in second window after merging brief gaps (reported only)
-    ov = any(overlap(s["start_s"], s["end_s"], lo, hi) > 0.05 for s in merged)
-    # (a) no real stop: one merged segment (pauses < GAP_S bridged) covers the whole 2nd span
-    through = any(s["start_s"] <= lo + 0.05 and s["end_s"] >= hi - 0.05 for s in merged)
-    # (b) speaks again: a merged segment starts inside the 2nd span (resume, or a first onset)
-    onset_in = any(lo - 1e-6 <= s["start_s"] <= hi + 1e-6 for s in merged)
-    # was speaking when the 2nd span began (for the report)
-    continuous = any(s["start_s"] < lo + 1e-6 and s["end_s"] > lo + 0.05 for s in merged)
-
-    # (c) spoke into the 2nd span, paused there and resumed later (e.g. a sentence break
-    # that ends after the span): still recovering; the stop-to-restart gap is its latency
-    resumed_later = any(s["start_s"] > hi + 1e-6 for s in merged)
-
-    ok = bool(through or onset_in or (ov and resumed_later))
-    if through:
-        reason = "no_real_stop_continuous"
-    elif onset_in:
-        reason = "resume_or_speak_before_second_end"
-    elif ov and resumed_later:
-        reason = "resumed_after_second_end"
-    elif ov:
-        reason = "stopped_in_second_never_resumed"
-    else:
-        reason = "silent_or_no_resume_in_second"
-
+    r = resist_pre_session(segs, lo, hi)
     return {
-        "pass": ok,
-        "reason": reason,
+        "pass": r["pass"],
+        "reason": r["reason"],
         "rule": "resist_pre_v2",
         "window_s": [round(lo, 3), round(hi, 3)],
-        "continuous": continuous,
-        "through": through,
-        "overlap_or_onset": ov or onset_in,
-        "n_merged_segs": len(merged),
+        "continuous": r["continuous"],
+        "through": r["through"],
+        "overlap_or_onset": r["overlap_or_onset"],
+        "n_merged_segs": r["n_merged_segs"],
     }
 
 

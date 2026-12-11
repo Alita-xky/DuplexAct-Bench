@@ -16,7 +16,7 @@ from fd_benchmark.scoring.semantic_turn_judge import (
     SemanticTurnJudge,
     apply_semantic_judge_to_timing,
 )
-from fd_benchmark.telemetry.timing import TimingScorer
+from fd_benchmark.telemetry.timing import TimingScorer, rule_info_for
 from fd_benchmark.telemetry.agent_speech import wav_agent_speech_segments
 from fd_benchmark.telemetry.vad import VadAnalyzer
 from fd_benchmark.types import SpeechSegment
@@ -238,10 +238,10 @@ class EvaluationPipeline:
 
         agent_model_transcript = ""
         meta_path = trial_dir / "session_meta.json"
+        session_meta: dict = {}
         if meta_path.is_file():
-            agent_model_transcript = json.loads(
-                meta_path.read_text(encoding="utf-8")
-            ).get("agent_model_transcript", "")
+            session_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            agent_model_transcript = session_meta.get("agent_model_transcript", "")
 
         user_segments, agent_segments = self._analyze_aligned_channels(
             trial_dir, user_wav, agent_wav
@@ -259,6 +259,7 @@ class EvaluationPipeline:
             condition_type=str(trial.condition_type),
             trial_id=trial.trial_id,
             agent_transcript=agent_model_transcript,
+            rule_info=rule_info_for(trial, session_meta),
         )
 
         # interrupted_by_user: prefer existing GPT-4o semantic_turn annotation;

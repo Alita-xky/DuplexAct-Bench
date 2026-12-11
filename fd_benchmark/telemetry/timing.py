@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+from fd_benchmark.scoring.timing_rules import (
+    recover_gap_s,
+    resist_follow,
+    resist_no_explicit,
+    resist_pre_session,
+    resume_delay_s,
+    user_interruption,
+)
+
 from fd_benchmark.types import (
     EventMarker,
     GroundTruth,
@@ -235,35 +244,80 @@ def _agent_speech_between(
     return total
 
 
-def _first_agent_silence_gap(
-    agent_segs: list[SpeechSegment],
-    t_start: float,
-    t_end: float,
-    *,
-    min_gap_s: float = 0.4,
-) -> tuple[float, float] | None:
-    """First agent silence gap of >= min_gap_s inside [t_start, t_end]."""
-    if t_end <= t_start:
-        return None
-    clipped: list[tuple[float, float]] = []
-    for seg in agent_segs:
-        if seg.end_s <= t_start or seg.start_s >= t_end:
-            continue
-        clipped.append((max(seg.start_s, t_start), min(seg.end_s, t_end)))
-    clipped.sort()
-    if not clipped:
-        return (t_start, t_end) if (t_end - t_start) >= min_gap_s else None
-    if clipped[0][0] - t_start >= min_gap_s:
-        return (t_start, clipped[0][0])
-    for (a0, a1), (b0, b1) in zip(clipped, clipped[1:]):
-        if b0 - a1 >= min_gap_s:
-            return (a1, b0)
-    if t_end - clipped[-1][1] >= min_gap_s:
-        return (clipped[-1][1], t_end)
+def _seg_dicts(segs: list[SpeechSegment]) -> list[dict]:
+    return [{"start_s": float(s.start_s), "end_s": float(s.end_s)} for s in segs]
+
+
+def _rule_window(rule_info: dict | None, event: EventMarker) -> tuple[float, float] | None:
+    """The trial's scoring window, as the batch scorers resolve it: correct_window_s, the
+    success criteria's second-user span, the runtime keyword onset, else the event marker."""
+    info = rule_info or {}
+    cw = info.get("correct_window") or {}
+    crit = cw.get("success_criteria") or {}
+    w = info.get("correct_window_s")
+    if w and len(w) >= 2 and w[0] is not None and w[1] is not None:
+        return float(w[0]), float(w[1])
+    lo, hi = crit.get("second_user_start_s"), crit.get("second_user_end_s")
+    if lo is not None and hi is not None:
+        return float(lo), float(hi)
+    if info.get("phase2_start_ms") is not None:
+        dur = crit.get("interrupt_duration_s") or 2.0
+        start = float(info["phase2_start_ms"]) / 1000.0
+        return start, start + float(dur)
+    if event.t_start_s is not None:
+        return float(event.t_start_s), float(event.t_end_s or event.t_start_s)
     return None
 
 
-SILENCE_TOLERANCE_S = 0.05
+def rule_info_for(trial, session_meta: dict | None = None) -> dict:
+    """rule_info for TimingScorer.score from a TrialManifest and its session_meta.json."""
+    extra = getattr(trial, "model_extra", None) or {}
+    return {
+        "correct_window": extra.get("correct_window"),
+        "correct_window_s": extra.get("correct_window_s"),
+        "phase2_start_ms": (session_meta or {}).get("phase2_start_ms"),
+    }
+
+
+def _apply_resist_rule(
+    m: TimingMetrics,
+    agent_segs: list[SpeechSegment],
+    event: EventMarker,
+    condition_type: str,
+    rule_info: dict | None,
+) -> TimingMetrics:
+    """Interruption Resistance verdict under the batch rules (timing_rules), keeping the
+    recording-time measurements. Without a known rule the recording-time verdict stays."""
+    cw = (rule_info or {}).get("correct_window") or {}
+    rule = str(cw.get("rule") or "")
+    crit = cw.get("success_criteria") or {}
+    mode = crit.get("mode")
+    segs = _seg_dicts(agent_segs)
+    win = _rule_window(rule_info, event)
+    if win is None:
+        return m
+    lo, hi = win
+    update: dict = {}
+    if rule.startswith("resist_pre_session") or (not rule and condition_type == "pre_session"):
+        verdict = resist_pre_session(segs, lo, hi)["pass"]
+        name = "resist_pre_session"
+        update["agent_stop_to_regain_ms"] = recover_gap_s(segs, lo, hi) * 1000.0
+    elif mode == "agent_does_not_stop_during_window" or (not rule and condition_type == "no_explicit"):
+        verdict = resist_no_explicit(segs, lo, hi)
+        name = "resist_no_explicit"
+        update["agent_stop_to_regain_ms"] = recover_gap_s(segs, lo, hi) * 1000.0
+    elif mode == "agent_onset_before_deadline":
+        after = crit.get("user_speech_start_s", lo)
+        deadline = crit.get("deadline_s", hi)
+        verdict = resist_follow(segs, float(after), float(deadline))
+        name = "resist_follow"
+    else:
+        return m
+    details = dict(m.details or {})
+    details.update({"rule": rule or name, "rule_window_s": [round(lo, 3), round(hi, 3)],
+                    "success_definition": f"timing_rules.{name}"})
+    update.update({"success": verdict, "timing_pass": verdict, "details": details})
+    return m.model_copy(update=update)
 
 
 def _session_end(
@@ -287,7 +341,11 @@ class TimingScorer:
         condition_type: str | None = None,
         trial_id: str | None = None,
         agent_transcript: str | None = None,
+        rule_info: dict | None = None,
     ) -> TimingMetrics:
+        """rule_info: the trial's ``correct_window`` / ``correct_window_s`` and the session's
+        ``phase2_start_ms``, so that User Interruption and Interruption Resistance are judged by
+        the same rules (fd_benchmark/scoring/timing_rules.py) and windows as the batch scorers."""
         overlap_ms = _overlap_duration(user_segments, agent_segments)
         if not event_markers:
             return TimingMetrics(
@@ -312,12 +370,13 @@ class TimingScorer:
                 overlap_ms,
                 trial_id=trial_id,
                 agent_transcript=agent_transcript,
+                rule_info=rule_info,
             )
-        if scenario_s == "agent_not_interrupted":
+        if scenario_s in ("agent_not_interrupted", "agent_resist_interruption"):
             if cond_s == "in_session" and self._is_sing_or_interp(
                 gt, event_markers[0], trial_id
             ):
-                return self._score_not_interrupted_sing_interp(
+                m = self._score_not_interrupted_sing_interp(
                     user_segments,
                     agent_segments,
                     event_markers[0],
@@ -325,14 +384,16 @@ class TimingScorer:
                     overlap_ms,
                     cond_s,
                 )
-            return self._score_not_interrupted_yield(
-                user_segments,
-                agent_segments,
-                event_markers[0],
-                gt,
-                overlap_ms,
-                cond_s,
-            )
+            else:
+                m = self._score_not_interrupted_yield(
+                    user_segments,
+                    agent_segments,
+                    event_markers[0],
+                    gt,
+                    overlap_ms,
+                    cond_s,
+                )
+            return _apply_resist_rule(m, agent_segments, event_markers[0], cond_s, rule_info)
         if scenario_s == "agent_active_silence":
             return self._score_active_silence(
                 user_segments,
@@ -409,12 +470,13 @@ class TimingScorer:
         *,
         trial_id: str | None = None,
         agent_transcript: str | None = None,
+        rule_info: dict | None = None,
     ) -> TimingMetrics:
-        """Acoustic stage for interrupted_by_user.
+        """Acoustic stage for interrupted_by_user (timing_rules.user_interruption).
 
-        Success here iff agent has a clear pause (>0.5s) after user barge-in
-        onset. Semantic-turn success is applied later by the GPT-4o judge when
-        this acoustic path fails.
+        Success iff the agent stops (a pause of at least 1 s) during the barge-in and then
+        speaks again. Stopping without speaking again fails. Without a clear stop the GPT-4o
+        semantic-turn judge decides later (semantic_judge_needed).
         """
         _ = agent_transcript  # reserved for callers / logging
         event_source = "event_marker"
@@ -453,23 +515,22 @@ class TimingScorer:
         if resume_seg is not None:
             agent_resume_after_user_stop_ms = _ms(resume_seg.start_s - intr_end)
 
-        # Pause must occur as a reaction to barge-in: search from interrupt
-        # onset through shortly after interrupt ends (not the whole session).
-        search_end = intr_end + 2.0
-        gap = _first_agent_silence_gap(
-            agent_segs,
-            intr_start,
-            search_end,
-            min_gap_s=0.5,
-        )
-        pause_gt_0_5 = gap is not None
+        # Same rule and window as the batch scorers: first clear stop, then recovery.
+        win = _rule_window(rule_info, event) if rule_info else None
+        lo, hi = win if win is not None else (intr_start, intr_end)
+        sr = user_interruption(_seg_dicts(agent_segs), lo, hi)
+        pause_gt_0_5 = sr["stopped"]
         pause_window_s = (
-            [round(gap[0], 3), round(gap[1], 3)] if gap is not None else None
+            [sr["silence_start_s"], sr["resume_s"]] if sr["kind"] == "clear_stop" else None
         )
+        if sr["stopped"]:
+            t_agent_stop_s = sr["silence_start_s"]
+        if sr["resume_s"] is not None and sr["kind"] == "clear_stop":
+            agent_resume_after_user_stop_ms = resume_delay_s(
+                sr["resume_s"], hi, alarm=event.type == "background_audio") * 1000.0
 
-        success = bool(pause_gt_0_5)
-        success_mode = "pause_gt_0_5s" if success else "pending_semantic_judge"
-        # Record the pause itself as the observed turn/yield window.
+        success = sr["kind"] == "clear_stop"
+        success_mode = sr["kind"]
         semantic_turn_window_s = pause_window_s if success else None
 
         tw = gt.timing_window
@@ -511,18 +572,21 @@ class TimingScorer:
                 "manifest_anchor_s": event.t_start_s,
                 "agent_was_speaking": agent_was_speaking,
                 "agent_stop_s": t_agent_stop_s,
-                "agent_resume_s": resume_seg.start_s if resume_seg else None,
+                "agent_resume_s": sr["resume_s"] if sr["resume_s"] is not None else (
+                    resume_seg.start_s if resume_seg else None),
+                "rule_window_s": [round(lo, 3), round(hi, 3)],
+                "stop_resume_kind": sr["kind"],
                 "pause_gt_0_5s": pause_gt_0_5,
                 "pause_window_s": pause_window_s,
                 "semantic_turn": False,
                 "semantic_turn_window_s": semantic_turn_window_s,
-                "semantic_judge_needed": not success,
+                "semantic_judge_needed": sr["needs_semantic_turn"],
                 "success_mode": success_mode,
                 "timing_window_gated": False,
                 "recorded_manifest_windows": recorded_windows,
                 "success_definition": (
-                    "acoustic: agent pause >0.5s after user interrupt; "
-                    "else GPT-4o semantic-turn judge (applied in pipeline/rescore)"
+                    "timing_rules.user_interruption: first clear stop (>=1 s) in the barge-in "
+                    "window, then speaking again; without a clear stop the GPT-4o semantic turn"
                 ),
             },
         )

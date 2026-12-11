@@ -15,7 +15,7 @@ from fd_benchmark.scoring.semantic_turn_judge import (
     apply_semantic_judge_to_timing,
 )
 from fd_benchmark.types import SpeechSegment
-from fd_benchmark.telemetry.timing import TimingScorer
+from fd_benchmark.telemetry.timing import TimingScorer, rule_info_for
 
 
 def _load_dotenv_local(path: Path) -> None:
@@ -77,8 +77,9 @@ async def _one(
             condition_type=str(trial.condition_type),
             trial_id=trial.trial_id,
             agent_transcript=transcript,
+            rule_info=rule_info_for(trial, meta),
         )
-        if not timing.success:
+        if not timing.success and (timing.details or {}).get("semantic_judge_needed", True):
             span = (timing.details or {}).get("interrupt_span_s") or [0.0, 0.0]
             judge_result = await judge.judge(
                 trial_id=trial.trial_id,

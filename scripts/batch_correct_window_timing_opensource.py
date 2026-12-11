@@ -19,6 +19,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+from batch_custom_success_v2 import semantic_turn_has  # noqa: E402
+from fd_benchmark.scoring.timing_rules import (  # noqa: E402
+    resist_follow,
+    resist_no_explicit,
+    resist_pre_session,
+    speaking_in,
+    user_interruption,
+)
 from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
     ENERGY_THRESHOLD,
     FRAME_MS,
@@ -79,47 +89,17 @@ def energy_vad(
     ]
 
 
-def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
-    return max(0.0, min(a1, b1) - max(a0, b0))
-
-
 def agent_speaking_during(segs: list[dict], lo: float, hi: float) -> bool:
-    return any(_overlap(s["start_s"], s["end_s"], lo, hi) > 0.05 for s in segs)
+    return speaking_in(segs, lo, hi)
 
 
 def agent_onset_in(segs: list[dict], lo: float, hi: float) -> bool:
     return any(lo - 1e-6 <= s["start_s"] <= hi + 1e-6 for s in segs)
 
 
-def agent_onset_before(segs: list[dict], deadline: float, after: float | None = None) -> bool:
-    for s in segs:
-        t = s["start_s"]
-        if after is not None and t < after - 1e-6:
-            continue
-        if t <= deadline + 1e-6:
-            return True
-    return False
-
-
-def agent_stops_during(segs: list[dict], lo: float, hi: float) -> bool:
-    """True if some agent segment ends inside [lo, hi] (yields during window)."""
-    for s in segs:
-        # was active near window start or overlaps window, and ends in window
-        if s["end_s"] < lo - 1e-6:
-            continue
-        if lo - 1e-6 <= s["end_s"] <= hi + 1e-6:
-            # require it was speaking into the window (started before or early in window)
-            if s["start_s"] <= hi:
-                return True
-    return False
-
-
-def agent_does_not_stop_during(segs: list[dict], lo: float, hi: float) -> bool:
-    """Continue talking: has speech overlap in window (not silent throughout)."""
-    return agent_speaking_during(segs, lo, hi)
-
-
 def infer_mode(rule: str | None, criteria: dict | None) -> str:
+    if (rule or "").startswith("resist_pre_session"):
+        return "resist_pre_session"  # same rule as custom_success_v2 (timing_rules)
     if criteria and criteria.get("mode"):
         return str(criteria["mode"])
     rule = rule or ""
@@ -173,7 +153,12 @@ def evaluate(
     windows: list[list[float]],
     mode: str,
     criteria: dict | None,
+    semantic_turn: bool | None = None,
 ) -> tuple[bool | None, dict]:
+    """Verdict of one trial under its rule (fd_benchmark/scoring/timing_rules.py).
+
+    semantic_turn: the GPT-4o semantic-turn verdict of a User Interruption trial (step 3c), used
+    when the agent made no clear stop; None if not available (the trial then fails)."""
     details: dict = {"mode": mode, "windows": windows, "n_agent_segs": len(segs)}
     if not windows:
         return None, {**details, "error": "no_windows"}
@@ -195,14 +180,28 @@ def evaluate(
         return ok, details
 
     if mode == "agent_stops_during_window":
+        # User Interruption: yield (first clear stop) and recovery (speaks again)
         lo, hi = windows[0]
-        ok = agent_stops_during(segs, lo, hi)
-        details["stop_in_window"] = ok
-        return ok, details
+        r = user_interruption(segs, lo, hi)
+        details["stop_resume"] = r
+        if r["kind"] == "clear_stop":
+            return True, details
+        if r["kind"] == "stopped_no_resume":
+            return False, details
+        # no clear stop: the GPT-4o semantic turn (step 3c) decides; none available = fail,
+        # as in custom_success_v2 (no_stop_semantic_turn_unknown)
+        details["semantic_turn"] = semantic_turn
+        return bool(semantic_turn), details
+
+    if mode == "resist_pre_session":
+        lo, hi = windows[0]
+        r = resist_pre_session(segs, lo, hi)
+        details.update(r)
+        return r["pass"], details
 
     if mode == "agent_does_not_stop_during_window":
         lo, hi = windows[0]
-        ok = agent_does_not_stop_during(segs, lo, hi)
+        ok = resist_no_explicit(segs, lo, hi)
         details["continued"] = ok
         return ok, details
 
@@ -210,7 +209,7 @@ def evaluate(
         deadline = float(criteria.get("deadline_s") or windows[0][1])
         after = criteria.get("user_speech_start_s")
         after_f = float(after) if after is not None else windows[0][0]
-        ok = agent_onset_before(segs, deadline, after=after_f)
+        ok = resist_follow(segs, after_f, deadline)
         details["deadline_s"] = deadline
         return ok, details
 
@@ -357,7 +356,12 @@ def main() -> int:
             try:
                 samples, sr = _read_wav_mono(agent_wav)
                 segs = energy_vad(samples, sr)
-                passed, details = evaluate(segs, windows, mode, criteria)
+                sem = None
+                if mode == "agent_stops_during_window":
+                    sp = trial_dir / "scores.json"
+                    doc0 = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else {}
+                    sem = semantic_turn_has(trial_dir, doc0)[0]
+                passed, details = evaluate(segs, windows, mode, criteria, semantic_turn=sem)
             except Exception as exc:
                 err += 1
                 row["status"] = "error"

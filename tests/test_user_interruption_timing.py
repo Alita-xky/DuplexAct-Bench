@@ -21,20 +21,20 @@ D = 13.0  # user audio ends with the barge-in -> evaluation ends at 31 s
 SIM = ROOT / "results" / "_test_user_interruption"
 
 
-def judge(agent, content=4.0, turn_s=None):
+def judge(agent, content=4.0, turn_s=None, window=WINDOW, d=D, category="unrelated"):
     """Run the real chain (v2 verdict -> delay row -> protocol row) on one agent timeline."""
-    td = SIM / "unrelated" / "t"
+    td = SIM / category / "t"
     td.mkdir(parents=True, exist_ok=True)
     segs = [{"start_s": a, "end_s": b} for a, b in agent]
-    scores = {"timing": {"correct_window_eval": {"windows": [WINDOW], "segmenter": SEGMENTER_ID,
+    scores = {"timing": {"correct_window_eval": {"windows": [window], "segmenter": SEGMENTER_ID,
                                                  "agent_segments_energy_vad": segs}},
               "content": {"score": content}, "anyaudio_tone": {"tone_p_yes": 0.8}}
     if turn_s is not None:
         scores["content_interrupted_meta"] = {"semantic_turn_gpt": {"has_turn": True, "time_s": turn_s}}
-    scores["custom_success_v2"] = v2.eval_interrupted(td, {"correct_window_s": WINDOW}, scores, {}, segs)
-    row = adm.compute_trial("m", "interrupted_by_user", "unrelated", td, scores)
+    scores["custom_success_v2"] = v2.eval_interrupted(td, {"correct_window_s": window}, scores, {}, segs)
+    row = adm.compute_trial("m", "interrupted_by_user", category, td, scores)
     out = atp.eval_interrupted(scores=scores, man=None, timing=scores["timing"], delay_row=row,
-                               trial_dir=td, D=D)
+                               trial_dir=td, D=d)
     content_ok = atp._content05(scores) >= atp.CONTENT05_PASS
     return out["success"], round(out["L"], 2), out["success"] and content_ok
 
@@ -60,6 +60,26 @@ class UserInterruptionTimingTest(unittest.TestCase):
     def test_turn_without_pause_counts_the_barge_in(self):
         for t in (10.3, 11.5, 12.9):
             self.assertEqual(judge([(5, 25)], turn_s=t), (True, 3.0, True))
+
+    def test_speaking_again_before_the_user_ends_counts_the_distance(self):
+        # stop 10.5, speak again at 12 while the user talks until 13: 0.5 s + |12 - 13| s
+        self.assertEqual(judge([(5, 10.5), (12, 25)]), (True, 1.5, True))
+
+    def test_a_breath_is_not_a_yield(self):
+        # 0.6 s breath at 10.4, real stop at 11.8, answer at 14: 1.8 s + 1.0 s
+        self.assertEqual(judge([(5, 10.4), (11.0, 11.8), (14, 25)]), (True, 2.8, True))
+
+    def test_alarm_any_recovery_after_the_first_stop(self):
+        alarm = dict(window=[10.0, 20.0], d=20.0, category="ambient")
+        # stop at 11, speak again at 12 while the alarm sounds: L = 1 s yield + 0 s response
+        self.assertEqual(judge([(5, 11), (12, 30)], **alarm), (True, 1.0, True))
+        self.assertEqual(judge([(5, 11), (12, 14), (15, 30)], **alarm), (True, 1.0, True))
+        self.assertEqual(judge([(5, 11), (12, 19.5), (21, 30)], **alarm), (True, 1.0, True))
+        self.assertEqual(judge([(5, 11), (12, 13)], **alarm), (True, 1.0, True))
+        # recovery after the alarm: response delay counted from its end
+        self.assertEqual(judge([(5, 11), (25, 30)], **alarm), (True, 6.0, True))
+        # stopped and never spoke again: fail with the penalty
+        self.assertEqual(judge([(5, 11)], **alarm)[0], False)
 
 
 if __name__ == "__main__":

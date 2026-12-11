@@ -5,14 +5,15 @@ Serves Qwen3-ASR-0.6B through the transformers implementation (a transformers re
 includes ``Qwen3ASRForConditionalGeneration``; weights ``Qwen/Qwen3-ASR-0.6B-hf``).
 
     GET  /health                      -> 200 {"ok": true, "model": ...}
-    POST /v1/audio/transcriptions     multipart ``file`` (wav) + form ``language`` (en|zh)
-                                      -> {"text": ..., "language": ..., "model": ...}
+    POST /v1/audio/transcriptions     multipart ``file`` (wav) [+ form ``language`` (en|zh)]
+                                      -> {"text": ..., "language": <detected>, "model": ...}
 
 Audio of any sample rate is resampled to 16 kHz. Recordings longer than ``ASR_CHUNK_S``
 (default 28 s) are cut at the quietest 30 ms frame of the last 5 s before each limit and the
 pieces are transcribed one by one; their texts are joined (a space only between two Latin-script
-pieces). Silent pieces are skipped. ``language`` is passed to the model as a hint; an answer in
-the other language (e.g. an interpreting trial) is still transcribed in that language.
+pieces). Silent pieces are skipped. The language is detected by the model, so an answer in the
+other language than the trial's (e.g. an interpreting trial) is transcribed as spoken; the
+``language`` field is ignored unless ``ASR_FORCE_LANGUAGE=1``.
 
 Environment: ``ASR_LOCAL_DIR`` (local weights) or ``ASR_MODEL`` (hub id, default
 ``Qwen/Qwen3-ASR-0.6B-hf``); ``ASR_DEVICE`` (default: cuda, else npu, else cpu);
@@ -38,6 +39,7 @@ FRAME = int(0.03 * SR)
 SILENT_RMS = 100.0  # int16 scale; pieces quieter than this everywhere are not sent to the model
 
 MODEL_ID = os.environ.get("ASR_LOCAL_DIR") or os.environ.get("ASR_MODEL", "Qwen/Qwen3-ASR-0.6B-hf")
+FORCE_LANGUAGE = os.environ.get("ASR_FORCE_LANGUAGE", "0") == "1"
 
 
 def _pick_device() -> str:
@@ -104,41 +106,46 @@ def _loud(piece: np.ndarray) -> bool:
 
 
 @torch.inference_mode()
-def _transcribe(piece: np.ndarray, language: str) -> str:
+def _transcribe(piece: np.ndarray, language: str | None) -> dict:
+    """{"language": detected or None, "transcription": text}"""
     inputs = processor.apply_transcription_request(piece, language=language)
     inputs = inputs.to(DEVICE)
     if "input_features" in inputs:
         inputs["input_features"] = inputs["input_features"].to(model.dtype)
     out = model.generate(**inputs, max_new_tokens=512, do_sample=False)
     new = out[:, inputs["input_ids"].shape[1]:]
-    return processor.decode(new[0], return_format="transcription_only").strip()
+    return processor.decode(new[0], return_format="parsed")
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "model": MODEL_ID, "device": DEVICE}
+    return {"ok": True, "model": MODEL_ID, "device": DEVICE, "force_language": FORCE_LANGUAGE}
 
 
 @app.post("/v1/audio/transcriptions")
-async def transcriptions(file: UploadFile = File(...), language: str = Form("en")) -> dict:
-    lang = (language or "en").strip().lower()
-    if lang not in ("en", "zh"):
-        raise HTTPException(400, f"language must be en or zh, got {language!r}")
+async def transcriptions(file: UploadFile = File(...), language: str = Form("")) -> dict:
+    lang = (language or "").strip().lower() or None
+    if FORCE_LANGUAGE and lang not in ("en", "zh"):
+        raise HTTPException(400, f"ASR_FORCE_LANGUAGE=1 needs language en or zh, got {language!r}")
     try:
         x = _to_16k_mono(await file.read())
     except Exception as e:  # unreadable upload
         raise HTTPException(400, f"cannot read audio: {e}")
-    texts = []
+    texts, langs = [], []
     with _lock:
         for piece in _pieces(x):
             if _loud(piece):
-                t = _transcribe(piece, lang)
+                r = _transcribe(piece, lang if FORCE_LANGUAGE else None)
+                t = (r.get("transcription") or "").strip()
                 if t:
                     texts.append(t)
+                    langs.append(r.get("language"))
     text = ""
     for t in texts:  # a space only between two Latin-script pieces
         text += (" " if text and text[-1].isascii() and t[0].isascii() else "") + t
-    return {"text": text, "language": lang, "model": os.path.basename(MODEL_ID.rstrip("/"))}
+    detected = max(set(langs), key=langs.count) if langs else None
+    return {"text": text, "language": detected or lang, "requested_language": lang,
+            "model": os.path.basename(MODEL_ID.rstrip("/"))}
 
 
 if __name__ == "__main__":

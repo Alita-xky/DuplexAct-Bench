@@ -28,6 +28,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from fd_benchmark.scoring.timing_rules import recover_gap_s, resume_delay_s  # noqa: E402
 from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
     SEGMENTER_ID,
     segments_current,
@@ -578,23 +579,13 @@ def _actual_interrupt_onset(scores: dict, timing: dict) -> float | None:
 
 
 def _recover_gap_s(timing: dict, segs: list[dict]) -> float | None:
-    """Agent stop-to-restart gap around the disturbance; 0 if no real stop.
-
-    A stop is the end of an agent segment from 1 s before the window to 0.5 s after it; the
-    restart is the agent's next segment however late it comes, so a restart long after the
-    window still counts the whole pause. Gaps under 0.5 s are not stops."""
+    """Agent stop-to-restart gap around the disturbance (timing_rules.recover_gap_s)."""
+    w = _window_pair(timing)
+    if w and segs:
+        return recover_gap_s(segs, w[0], w[1])
     if timing.get("agent_stop_to_regain_ms") is not None:
         return float(timing["agent_stop_to_regain_ms"]) / 1000.0
-    w = _window_pair(timing)
-    if not w or not segs:
-        return 0.0
-    w0, w1 = w
-    ordered = sorted(segs, key=lambda x: x["start_s"])
-    max_gap = 0.0
-    for a, b in zip(ordered, ordered[1:]):
-        if w0 - 1.0 <= a["end_s"] <= w1 + 0.5 and b["start_s"] >= w0 - 0.5:
-            max_gap = max(max_gap, b["start_s"] - a["end_s"])
-    return max_gap if max_gap >= 0.5 else 0.0
+    return 0.0
 
 
 def compute_trial(
@@ -685,31 +676,21 @@ def compute_trial(
         if c1a and w:
             w1 = float(w[1])
             if v2_stopped and v2_resumed:
-                segs_for_resume = segs_i or _segs(timing, trial_dir, scores)
-                t_after = _first_onset_after(segs_for_resume, w1) if segs_for_resume else None
-                if t_after is None and resume_s is not None and float(resume_s) >= w1 - 1e-6:
-                    t_after = float(resume_s)
-                if t_after is not None:
-                    row["resume_delay_s"] = max(0.0, float(t_after) - w1)
+                # recovery = the agent's first onset after its first clear stop (timing_rules)
+                if resume_s is not None:
+                    row["resume_delay_s"] = resume_delay_s(resume_s, w1, alarm=is_ambient)
                     row["resume_delay_kind"] = "clear_pause_onset"
                 elif timing.get("agent_resume_after_user_stop_ms") is not None:
                     row["resume_delay_s"] = max(
                         0.0, float(timing["agent_resume_after_user_stop_ms"]) / 1000.0
                     )
                     row["resume_delay_kind"] = "clear_pause_onset"
-                elif resume_s is not None:
-                    # resume annotated inside/before window → 0 after end
-                    row["resume_delay_s"] = max(0.0, float(resume_s) - w1)
-                    row["resume_delay_kind"] = "clear_pause_onset_fallback"
-                elif stop_s is not None and has_sem:
-                    row["resume_delay_s"] = abs(float(stop_s) - w1)
-                    row["resume_delay_kind"] = "semantic_vs_end_fallback"
                 else:
                     row["resume_delay_s"] = 0.0
                     row["resume_delay_kind"] = "missing_resume_zero"
             else:
                 # semantic continue
-                row["resume_delay_s"] = abs(float(stop_s) - w1)
+                row["resume_delay_s"] = resume_delay_s(stop_s, w1, alarm=is_ambient)
                 row["resume_delay_kind"] = "semantic_vs_end"
 
     elif group in {"resist_sing", "resist_interp"}:
