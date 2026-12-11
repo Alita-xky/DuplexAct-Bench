@@ -40,7 +40,7 @@ function systemCard(t) {
       <span><span class="lbl">BCR</span>${pill(t.bcr, "pass", "fail")}</span>
     </div>
     ${transcript}
-    ${t.transcript ? audioBlock(t.response_audio, "Qwen’s response") : ""}
+    ${audioBlock(t.response_audio, t.transcript ? "Qwen’s response" : "Qwen’s response (silent)")}
     ${audioBlock(t.both_audio, "Both sides, as heard in the session")}
   </article>`;
 }
