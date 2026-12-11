@@ -1,4 +1,4 @@
-"""Agent Interruption: 0.5 s of continuous agent speech both cuts the user and is the interruption."""
+"""Agent Interruption: 0.6 s of continuous agent speech both cuts the user and is the interruption."""
 from __future__ import annotations
 
 import inspect
@@ -24,13 +24,14 @@ def segs(*pairs):
 
 class SustainedOnsetTest(unittest.TestCase):
     def test_rule(self):
-        self.assertEqual(SUSTAINED_SPEECH_S, 0.5)
+        self.assertEqual(SUSTAINED_SPEECH_S, 0.6)
         self.assertEqual(sustained_onset(segs((5, 5.3), (6, 7)), 4.0), 6.0)  # a 0.3 s sound is skipped
-        self.assertEqual(sustained_onset(segs((5, 5.5)), 4.0), 5.0)  # exactly 0.5 s counts
+        self.assertIsNone(sustained_onset(segs((5, 5.57)), 4.0))  # a 0.57 s "mm-hm" does not count
+        self.assertEqual(sustained_onset(segs((5, 5.6)), 4.0), 5.0)  # exactly 0.6 s counts
         self.assertIsNone(sustained_onset(segs((6, 7)), 6.6))  # only 0.4 s left after t
         self.assertEqual(sustained_onset(segs((6, 8)), 6.6), 6.6)  # already speaking: counted from t
-        self.assertIsNone(sustained_onset(segs((10, 11)), 9.0, until=10.4))  # not complete in time
-        self.assertEqual(sustained_onset(segs((10, 11)), 9.0, until=10.5), 10.0)
+        self.assertIsNone(sustained_onset(segs((10, 11)), 9.0, until=10.5))  # not complete in time
+        self.assertEqual(sustained_onset(segs((10, 11)), 9.0, until=10.6), 10.0)
 
     def test_recorder_cuts_the_user_at_the_same_length(self):
         default = inspect.signature(record_trial).parameters["user_cutoff_min_agent_speech_s"].default
@@ -43,7 +44,7 @@ class WindowTimingTest(unittest.TestCase):
         self.assertEqual(mode, "agent_sustained_onset_in_window")
         self.assertFalse(cw.evaluate(segs((12, 12.3)), [[10, 20]], mode, {})[0])
         self.assertTrue(cw.evaluate(segs((12, 12.3), (14, 15)), [[10, 20]], mode, {})[0])
-        self.assertFalse(cw.evaluate(segs((19.8, 22)), [[10, 20]], mode, {})[0])  # 0.5 s ends after the window
+        self.assertFalse(cw.evaluate(segs((19.8, 22)), [[10, 20]], mode, {})[0])  # 0.6 s ends after the window
         # Pre-/In-session: a 0.6 s sound before the window already stopped the user
         self.assertFalse(cw.evaluate(segs((6, 6.6), (14, 15)), [[10, 20]], mode, {}, user_cut=True)[0])
         self.assertTrue(cw.evaluate(segs((6, 6.6), (14, 15)), [[10, 20]], mode, {}, user_cut=False)[0])
@@ -64,7 +65,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(self.verdict([(14, 14.3), (25, 30)], 14.0), (False, 11.0, None))
         # 0.3 s sound, then a real interruption at 15: the interruption is at 15
         self.assertEqual(self.verdict([(14, 14.3), (15, 17)], 14.0), (True, 2.0, 15.0))
-        # the 0.5 s would only be complete after the user audio ends (24 s)
+        # the 0.6 s would only be complete after the user audio ends (24 s)
         self.assertEqual(self.verdict([(23.7, 26)], 23.7), (False, 11.0, None))
 
     def test_the_speech_that_stopped_the_user_is_the_interruption(self):

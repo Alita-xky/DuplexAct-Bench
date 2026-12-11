@@ -1,4 +1,4 @@
-"""Agent Interruption: the user yields only after the agent has spoken continuously for 0.5 s."""
+"""Agent Interruption: the user yields only after the agent has spoken continuously for 0.6 s."""
 from __future__ import annotations
 
 import asyncio
@@ -25,23 +25,23 @@ def chunk(t_ms: int, ms: int, loud: bool) -> AudioChunk:
 
 
 class SustainedSpeechTest(unittest.TestCase):
-    def test_short_sounds_do_not_reach_half_a_second(self):
+    def test_short_sounds_do_not_reach_the_length(self):
         s = _SustainedAgentSpeech()
-        # "mm" (400 ms), 600 ms pause, "mm" (400 ms): runs never reach 0.5 s
-        run = s.update([chunk(0, 400, True), chunk(400, 600, False), chunk(1000, 400, True)])
-        self.assertLess(run, 500)
+        # "mm-hm" (570 ms), 600 ms pause, "mm" (400 ms): runs never reach 0.6 s
+        run = s.update([chunk(0, 570, True), chunk(570, 600, False), chunk(1170, 400, True)])
+        self.assertLess(run, 600)
 
-    def test_continuous_speech_reaches_half_a_second(self):
+    def test_continuous_speech_reaches_the_length(self):
         s = _SustainedAgentSpeech()
-        run = s.update([chunk(t, 80, True) for t in range(2000, 2560, 80)])
-        self.assertGreaterEqual(run, 500)
+        run = s.update([chunk(t, 80, True) for t in range(2000, 2640, 80)])
+        self.assertGreaterEqual(run, 600)
         self.assertEqual(s.run_start_ms, 2000)
 
     def test_short_pauses_are_bridged(self):
         s = _SustainedAgentSpeech()
-        # 300 ms + 120 ms pause + 300 ms: one run of 720 ms, neither part alone is 0.5 s
+        # 300 ms + 120 ms pause + 300 ms: one run of 720 ms, neither part alone is 0.6 s
         run = s.update([chunk(0, 300, True), chunk(300, 120, False), chunk(420, 300, True)])
-        self.assertGreaterEqual(run, 500)
+        self.assertGreaterEqual(run, 600)
 
 
 def run_interrupt_trial(replies):
@@ -64,14 +64,14 @@ class UserCutoffTest(unittest.TestCase):
         self.assertIsNone(meta["user_cutoff_at_ms"])
         self.assertAlmostEqual(user[-1][1], 10.0, delta=0.1)
 
-    def test_user_yields_after_half_a_second_of_agent_speech(self):
+    def test_user_yields_after_0_6_s_of_agent_speech(self):
         user, meta = run_interrupt_trial([{"at_ms": 1000, "dur_s": 0.4}, {"at_ms": 5000, "dur_s": 3.0}])
-        self.assertAlmostEqual(meta["user_cutoff_at_ms"] / 1000, 5.58, delta=0.17)
+        self.assertAlmostEqual(meta["user_cutoff_at_ms"] / 1000, 5.68, delta=0.17)
         self.assertAlmostEqual(user[-1][1], meta["user_cutoff_at_ms"] / 1000, delta=0.1)
 
-    def test_burst_delivery_cuts_when_half_a_second_has_played(self):
+    def test_burst_delivery_cuts_when_0_6_s_has_played(self):
         user, meta = run_interrupt_trial([{"at_ms": 5000, "dur_s": 3.0, "burst": True}])
-        self.assertAlmostEqual(meta["user_cutoff_at_ms"] / 1000, 5.58, delta=0.17)
+        self.assertAlmostEqual(meta["user_cutoff_at_ms"] / 1000, 5.68, delta=0.17)
 
 
 if __name__ == "__main__":

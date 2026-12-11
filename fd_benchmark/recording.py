@@ -149,7 +149,7 @@ class _SustainedAgentSpeech:
     """Length of the agent's current speech run on the session clock.
 
     Uses the benchmark's agent-speech rule (30 ms frames, RMS >= 400, pauses up to
-    150 ms bridged), so "the agent has been speaking for 0.5 s" means the same thing
+    150 ms bridged), so "the agent has been speaking for 0.6 s" means the same thing
     here as in scoring (timing_rules.sustained_onset).
     """
 
@@ -404,7 +404,7 @@ async def record_trial(
     - Agent output chunks are re-stamped to the feeder session clock so
       user_input / agent_output / mixture share one timeline for all adapters.
     - Agent Interruption (pre-/in-session): once the agent has been speaking
-      continuously for ``user_cutoff_min_agent_speech_s`` (default 0.5 s, the same length
+      continuously for ``user_cutoff_min_agent_speech_s`` (default 0.6 s, the same length
       scoring requires of an interruption; shorter sounds do not count), the rest of the user audio is replaced by
       low noise, ``user_cutoff_after_agent_s`` later (default 0): the user yields.
     """

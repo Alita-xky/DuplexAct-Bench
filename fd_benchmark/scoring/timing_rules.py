@@ -15,7 +15,7 @@ OVERLAP_MIN_S = 0.05  # overlap with a window that counts as speaking in it
 # Agent Interruption: continuous agent speech this long is an interruption. The recorder cuts the
 # user at that point (fd_benchmark/recording.py) and scoring counts only such speech as the
 # interruption, so a shorter sound neither stops the user nor passes the trial.
-SUSTAINED_SPEECH_S = 0.5
+SUSTAINED_SPEECH_S = 0.6
 
 
 def overlap(a0: float, a1: float, b0: float, b1: float) -> float:
