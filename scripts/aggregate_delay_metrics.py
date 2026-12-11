@@ -578,29 +578,22 @@ def _actual_interrupt_onset(scores: dict, timing: dict) -> float | None:
 
 
 def _recover_gap_s(timing: dict, segs: list[dict]) -> float | None:
-    """Agent stop-to-regain around disturbance; 0 if no real stop."""
+    """Agent stop-to-restart gap around the disturbance; 0 if no real stop.
+
+    A stop is the end of an agent segment from 1 s before the window to 0.5 s after it; the
+    restart is the agent's next segment however late it comes, so a restart long after the
+    window still counts the whole pause. Gaps under 0.5 s are not stops."""
     if timing.get("agent_stop_to_regain_ms") is not None:
         return float(timing["agent_stop_to_regain_ms"]) / 1000.0
     w = _window_pair(timing)
     if not w or not segs:
         return 0.0
     w0, w1 = w
-    # find agent speaking before/at window start, then gap inside/near window
-    # simplified: gaps between merged segs that overlap [w0-1, w1+2]
-    relevant = [s for s in segs if s["end_s"] >= w0 - 1.0 and s["start_s"] <= w1 + 2.0]
-    if len(relevant) < 2:
-        # continuous or single seg covering -> no stop
-        for s in segs:
-            if s["start_s"] <= w0 + 0.05 and s["end_s"] >= w1 - 0.05:
-                return 0.0
-        return 0.0
-    relevant.sort(key=lambda x: x["start_s"])
+    ordered = sorted(segs, key=lambda x: x["start_s"])
     max_gap = 0.0
-    for a, b in zip(relevant, relevant[1:]):
-        gap = b["start_s"] - a["end_s"]
-        # only count gaps that touch the disturbance window neighborhood
-        if a["end_s"] <= w1 + 0.5 and b["start_s"] >= w0 - 0.5:
-            max_gap = max(max_gap, gap)
+    for a, b in zip(ordered, ordered[1:]):
+        if w0 - 1.0 <= a["end_s"] <= w1 + 0.5 and b["start_s"] >= w0 - 0.5:
+            max_gap = max(max_gap, b["start_s"] - a["end_s"])
     return max_gap if max_gap >= 0.5 else 0.0
 
 
