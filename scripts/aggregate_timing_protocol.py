@@ -367,10 +367,12 @@ def eval_interrupted(
         if w and det.get("agent_resume_s") is not None:
             resume_delay = max(0.0, float(det["agent_resume_s"]) - float(w[1]))
 
+    # Timing only: the agent yielded and then spoke again (recovered). Whether what it said
+    # answers the interruption is Content, which BCR adds (bcr_success = Timing AND C >= 2.5),
+    # so a timely recovery with a wrong answer keeps its real latency instead of the penalty.
     content = _content_score(scores)
-    content_ok = _content_ok(scores)
     yield_ok = bool(stopped and stop_delay is not None)
-    resp_ok = bool(resumed and content_ok)
+    resp_ok = bool(resumed)
     success = bool(yield_ok and resp_ok)
 
     if not w or D is None:
