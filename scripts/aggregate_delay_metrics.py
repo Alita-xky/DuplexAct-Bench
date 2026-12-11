@@ -381,10 +381,10 @@ def _interrupted_yield_point(
     if not w:
         return None, None
     w0, w1 = float(w[0]), float(w[1])
-    # Ambient only: must be speaking at onset (else later silence ≈ natural end-of-answer).
-    is_ambient = any(p.startswith("ambient") for p in trial_dir.parts)
+    # Valid gate: the agent must be speaking at the onset (else a later silence is the natural
+    # end of an answer, not a yield).
     segs_use = list(segs) if segs else []
-    if is_ambient and require_speaking_at_onset:
+    if require_speaking_at_onset:
         onset_speak = _speaking_at_onset_fast(trial_dir, w0, segs_use or None)
         if onset_speak is False:
             return None, None
@@ -684,12 +684,11 @@ def compute_trial(
             speaking_onset = _speaking_at_onset_fast(
                 trial_dir, float(w[0]), segs_i or None
             )
-        # Ambient: must be speaking at interrupt onset; keyword/unrelated: no gate.
-        if is_ambient:
-            speak_ok = bool(speaking_onset) if speaking_onset is not None else False
-        else:
-            speak_ok = True
+        # Valid gate (all User Interruption trials, as in the protocol row and the tables):
+        # the agent must be speaking when the barge-in starts.
+        speak_ok = bool(speaking_onset)
         row["speaking_at_onset"] = speaking_onset
+        row["valid"] = speak_ok
 
         # C1a: clear pause+resume, or semantic turn without clear pause.
         c1a = bool(
@@ -859,6 +858,9 @@ def aggregate(rows: list[dict]) -> dict:
             group = items[0]["group"]
             cell: dict[str, Any] = {"n": len(items), "group": group}
             if group == "interrupted":
+                n_all = len(items)
+                items = [x for x in items if x.get("speaking_at_onset") is True]  # Valid trials only
+                cell["n_valid"], cell["n_excluded_not_speaking"] = len(items), n_all - len(items)
                 n = len(items)
                 n_stop = sum(1 for x in items if x.get("stopped"))
                 n_resume = sum(1 for x in items if x.get("resumed"))

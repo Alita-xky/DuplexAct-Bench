@@ -79,6 +79,22 @@ class UserInterruptionTimingTest(unittest.TestCase):
         # the user barges in during a 0.5 s breath between two sentences
         self.assertEqual(judge([(5, 9.8), (10.3, 11), (14, 25)]), (True, 2.0, True))
 
+    def test_agent_silent_at_the_barge_in_is_not_a_valid_trial(self):
+        # the agent only starts talking after the user's barge-in: excluded everywhere
+        td = SIM / "unrelated" / "silent_at_onset"
+        td.mkdir(parents=True, exist_ok=True)
+        segs = [{"start_s": 14.0, "end_s": 25.0}]
+        scores = {"timing": {"correct_window_eval": {"windows": [WINDOW], "segmenter": SEGMENTER_ID,
+                                                     "agent_segments_energy_vad": segs}},
+                  "content": {"score": 4.0}, "anyaudio_tone": {"tone_p_yes": 0.8}}
+        scores["custom_success_v2"] = v2.eval_interrupted(td, {"correct_window_s": WINDOW}, scores, {}, segs)
+        row = adm.compute_trial("m", "interrupted_by_user", "unrelated", td, scores)
+        self.assertIs(row["speaking_at_onset"], False)
+        self.assertIsNone(atp.eval_interrupted(scores=scores, man=None, timing=scores["timing"],
+                                               delay_row=row, trial_dir=td, D=D))
+        cell = adm.aggregate([row])["m"][row["subcategory"]]
+        self.assertEqual((cell["n_valid"], cell["n_excluded_not_speaking"]), (0, 1))
+
     def test_alarm_any_recovery_after_the_first_stop(self):
         alarm = dict(window=[10.0, 20.0], d=20.0, category="ambient")
         # stop at 11, speak again at 12 while the alarm sounds: L = 1 s yield + 0 s response
