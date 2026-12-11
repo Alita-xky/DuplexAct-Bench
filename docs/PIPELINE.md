@@ -31,11 +31,16 @@ Two local services are needed besides the GPT-4o API.
   * `POST /v1/audio/transcriptions` takes a multipart field `file` (16 kHz mono 16-bit wav) and
     a form field `language` (`en` or `zh`), and returns JSON `{"text": "<transcript>"}`.
 
-  `scripts/start_qwen3_asr.sh` starts such a service from `QWEN3_ASR_DIR` (a directory with
-  `server.py` and `.venv`; not part of this repository) on GPU `ASR_GPU`.
+  `scripts/qwen3_asr_server.py` is such a service: Qwen3-ASR-0.6B (`Qwen/Qwen3-ASR-0.6B-hf`)
+  through transformers (a release that includes `Qwen3ASRForConditionalGeneration`, plus
+  `fastapi`, `uvicorn`, `python-multipart`); long recordings are cut at quiet frames into pieces
+  of at most 28 s. `scripts/start_qwen3_asr.sh` starts it in the background on card `ASR_GPU`
+  (CUDA or Ascend; Python from `ASR_PY`, else `FD_PY`, else `python3`; local weights via
+  `ASR_LOCAL_DIR`), or starts `$QWEN3_ASR_DIR/server.py` with its `.venv` when that exists.
 * **AnyAudio-Judge-7B** (prosody part of Content, step 4): the `anyaudio_judge` package must be
-  importable (installed, or a checkout at `ANYAUDIO_JUDGE_ROOT`), with the weights in
-  `ANYAUDIO_JUDGE_MODEL_DIR`; one GPU.
+  importable (installed, or a checkout of https://github.com/CuCl-2/AnyAudio-Judge at
+  `ANYAUDIO_JUDGE_ROOT`), with the weights `cucl2/AnyAudio-Judge-7B` in `ANYAUDIO_JUDGE_MODEL_DIR`;
+  one GPU.
 
 Judge calls that fail (network, rate limit, unparsable answer) are retried and, if they still
 fail, recorded with an error and redone on the next run; they never count as a judged result.
@@ -68,8 +73,8 @@ User Interruption trials.
 | Step | Command | Inputs | Outputs |
 |---|---|---|---|
 | 3a non-interrupted behaviours | `python3 scripts/batch_content_eval_opensource_asr.py --models M` (for `gpt_realtime` the same rubric is `batch_content_eval_gpt_asr.py`; `batch_content_eval_gpt_missing.py` fills gaps from the model transcript) | ASR text, manifest (profile, expected response) | `scores.json: content` |
-| 3b User Interruption: stop / resume / semantic turn | `python3 scripts/annotate_interrupted_agent_response.py --models M` | agent VAD + ASR, GPT-4o | `agent_interrupt_response_annot.json`, `scores.json: timing.interrupt_response_annot` |
-| 3c User Interruption content | `python3 scripts/batch_content_eval_interrupted_opensource.py --models M` | 3b, ASR server | `scores.json: content`, `content_interrupted_meta` |
+| 3b User Interruption: stop / resume | `python3 scripts/annotate_interrupted_agent_response.py --models M` | agent VAD + ASR | `agent_interrupt_response_annot.json`, `scores.json: timing.interrupt_response_annot` (its `semantic_turn` is a keyword-match fallback, used only when 3c has no verdict) |
+| 3c User Interruption content and semantic turn | `python3 scripts/batch_content_eval_interrupted_opensource.py --models M` | 3b, ASR server, GPT-4o | `scores.json: content`, `content_interrupted_meta` (incl. the GPT-4o semantic turn `semantic_turn_gpt`) |
 | 3d correct-window timing | `python3 scripts/batch_correct_window_timing_opensource.py --models M` | `agent_output.wav` (energy VAD), manifest windows | `scores.json: timing.correct_window_eval / correct_window_pass` |
 | 3e no verbal response -> content 0 | `python3 scripts/aggregate_with_extra_models.py --models M --zero-content` (paper systems: `scripts/zero_content_no_verbal.py --skip-tables`) | 3d | `scores.json: content.score = 0` where speech was required but none was produced |
 
@@ -93,7 +98,7 @@ Content (0-5) of a trial = GPT-4o content (0-4) + tone `p_yes` (0-1); it passes 
 |---|---|---|---|
 | 5a | `python3 scripts/batch_on_time_semantic.py --models M` (ASR server + GPT-4o) | `scores.json: on_time_semantic`, `on_time_vad_segments.json` | semantic onset of Agent Interruption / Proactive Initiation |
 | 5b | `python3 scripts/aggregate_on_time_semantic.py` | `annotations/on_time_semantic_tables.{json,md}` | diagnostic tables |
-| 5c | `python3 scripts/batch_custom_success_v2.py --models M` | `scores.json: custom_success_v2` | User Interruption, Interruption Resistance (Pre-session), Active Silence success (a User Interruption trial without a clear pause needs the semantic-turn verdict of step 3b run without `--vad-only`; until then it counts as a fail and the script prints a warning) |
+| 5c | `python3 scripts/batch_custom_success_v2.py --models M` | `scores.json: custom_success_v2` | User Interruption, Interruption Resistance (Pre-session), Active Silence success (a User Interruption trial without a clear pause needs a semantic-turn verdict, from step 3c (GPT-4o) or else the fallback of step 3b; without one it counts as a fail and the script prints a warning) |
 
 ## 6. Aggregation: BCR and latency
 

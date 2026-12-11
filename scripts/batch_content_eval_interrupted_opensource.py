@@ -29,6 +29,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from fd_benchmark.scoring.http_retry import post_json  # noqa: E402
 
 DEFAULT_MODELS = [
     "freeze_omni",
@@ -163,23 +164,22 @@ def gpt_chat(
     max_tokens: int = 768,
 ) -> str:
     url = base_url.rstrip("/") + "/chat/completions"
-    resp = requests.post(
+    data = post_json(
         url,
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         },
-        json={
+        payload={
             "model": model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
         },
-        timeout=timeout_s,
+        timeout_s=timeout_s,
     )
-    resp.raise_for_status()
-    return (((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+    return (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
 
 
 SEMANTIC_TURN_SYSTEM = """You locate where an agent's spoken transcript semantically turns

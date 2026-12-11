@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import os
 
-import httpx
-
+from fd_benchmark.scoring.http_retry import apost_json
 from fd_benchmark.services.judge import (
     _content_result_from_rubric_text,
     build_content_rubric_message,
@@ -56,26 +55,24 @@ class OpenAIContentJudge:
             hidden_label=req.hidden_label,
         )
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-                resp = await client.post(
-                    f"{self.base_url}/chat/completions",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    json={
-                        "model": self.model,
-                        "messages": [
-                            {
-                                "role": "system",
-                                "content": build_content_rubric_system(),
-                            },
-                            {"role": "user", "content": user_msg},
-                        ],
-                        "temperature": self.temperature,
-                        "max_tokens": self.max_tokens,
-                        "response_format": {"type": "json_object"},
-                    },
-                )
-                resp.raise_for_status()
-                data = resp.json()
+            data = await apost_json(
+                f"{self.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                payload={
+                    "model": self.model,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": build_content_rubric_system(),
+                        },
+                        {"role": "user", "content": user_msg},
+                    ],
+                    "temperature": self.temperature,
+                    "max_tokens": self.max_tokens,
+                    "response_format": {"type": "json_object"},
+                },
+                timeout_s=self.timeout_s,
+            )
             content = data["choices"][0]["message"]["content"]
         except Exception as exc:
             return ContentEvalResult(

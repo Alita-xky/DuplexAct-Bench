@@ -118,8 +118,10 @@ tables. [docs/PIPELINE.md](docs/PIPELINE.md) lists every step in order with its 
 and outputs. Requirements:
 
 * an OpenAI API key for GPT-4o (`configs/content_eval_openai.env.local`);
-* an ASR server with `POST /v1/audio/transcriptions` (we use Qwen3-ASR-0.6B; `QWEN3_ASR_URL`);
-* AnyAudio-Judge-7B on a GPU (`ANYAUDIO_JUDGE_MODEL_DIR`).
+* an ASR server with `POST /v1/audio/transcriptions` at `QWEN3_ASR_URL`: `scripts/start_qwen3_asr.sh`
+  starts the reference one (Qwen3-ASR-0.6B, `scripts/qwen3_asr_server.py`);
+* AnyAudio-Judge-7B on a GPU: code from https://github.com/CuCl-2/AnyAudio-Judge
+  (`ANYAUDIO_JUDGE_ROOT`), weights `cucl2/AnyAudio-Judge-7B` (`ANYAUDIO_JUDGE_MODEL_DIR`).
 
 ## Supported systems
 

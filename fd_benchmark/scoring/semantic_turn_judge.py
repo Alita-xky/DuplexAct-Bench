@@ -7,8 +7,7 @@ import os
 import re
 from typing import Any
 
-import httpx
-
+from fd_benchmark.scoring.http_retry import apost_json
 from fd_benchmark.types import SpeechSegment, TimingMetrics
 
 logger = logging.getLogger(__name__)
@@ -131,23 +130,22 @@ class SemanticTurnJudge:
             f"agent_vad_segments_s:\n{_fmt_segs(agent_segments)}\n"
         )
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_s) as client:
-                resp = await client.post(
-                    f"{self.base_url}/chat/completions",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    json={
-                        "model": self.model,
-                        "messages": [
-                            {"role": "system", "content": _SYSTEM},
-                            {"role": "user", "content": user_msg},
-                        ],
-                        "temperature": 0.0,
-                        "max_tokens": 400,
-                        "response_format": {"type": "json_object"},
-                    },
-                )
-                resp.raise_for_status()
-                content = resp.json()["choices"][0]["message"]["content"]
+            resp_data = await apost_json(
+                f"{self.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                payload={
+                    "model": self.model,
+                    "messages": [
+                        {"role": "system", "content": _SYSTEM},
+                        {"role": "user", "content": user_msg},
+                    ],
+                    "temperature": 0.0,
+                    "max_tokens": 400,
+                    "response_format": {"type": "json_object"},
+                },
+                timeout_s=self.timeout_s,
+            )
+            content = resp_data["choices"][0]["message"]["content"]
             data = json.loads(content)
         except Exception as exc:
             logger.warning("semantic turn judge failed for %s: %s", trial_id, exc)
