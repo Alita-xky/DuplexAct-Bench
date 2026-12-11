@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>DuplexAct-Bench × Qwen-Audio-Live</title>
+  <meta name="description" content="Seventeen DuplexAct-Bench trials (one per behavior and condition) run on Qwen-Audio-Live (qwen-audio-3.1-live, session model qwen-audio-4.0-realtime-preview) with Timing, Content and BCR verdicts." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="../css/style.css?v=6" />
+  <style>
+    .live-hero { padding: 3.2rem 1.25rem 2.4rem; }
+    .live-hero h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); }
+    .live-hero .subtitle { max-width: 46rem; margin: 0 auto 0.9rem; white-space: normal; }
+    .sys-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 1.2rem; margin: 0.6rem 0 0; font-size: 0.92rem; }
+    .sys-grid dt { color: var(--text-muted); }
+    .sys-grid dd { margin: 0; overflow-wrap: anywhere; }
+    .sys-grid code { font-size: 0.86rem; background: #f1f5f9; padding: 0.05rem 0.35rem; border-radius: 5px; }
+    .totals { display: flex; flex-wrap: wrap; gap: 2rem; margin: 0.4rem 0 1rem; }
+    .totals .n { font-size: 1.9rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .totals .k { color: var(--text-muted); font-size: 0.85rem; }
+    .verdict-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    .verdict-table th, .verdict-table td { text-align: left; padding: 0.45rem 0.55rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .verdict-table th { color: var(--text-muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .verdict-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .table-wrap { overflow-x: auto; }
+    .pill { display: inline-block; border-radius: 999px; padding: 0.05rem 0.55rem; font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
+    .pill.ok { background: #ecfdf5; color: #047857; }
+    .pill.no { background: #fff7ed; color: #b45309; }
+    .pill.na { background: #f1f5f9; color: #64748b; }
+    .ex-head .heads { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .verdict-row { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; align-items: center; margin: 0.35rem 0 0.5rem; font-size: 0.82rem; }
+    .verdict-row .lbl { color: var(--text-muted); margin-right: 0.25rem; }
+    .verdict-row .val { font-variant-numeric: tabular-nums; }
+    .ex-why { margin: 0 0 0.6rem; font-size: 0.86rem; color: #334155; }
+    .ex-systems.single { grid-template-columns: minmax(0, 1fr); }
+    .read-list { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.92rem; }
+    .read-list li { margin: 0.2rem 0; }
+    a.trial-link { color: inherit; text-decoration: underline; text-decoration-color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <header class="hero live-hero">
+    <div class="hero-inner">
+      <h1>DuplexAct-Bench × Qwen-Audio-Live</h1>
+      <p class="subtitle">Seventeen trials, one for every behavior and condition, run on Qwen-Audio-Live with the released benchmark code. Each trial shows the user audio, Qwen’s response and the Timing, Content and BCR verdicts.</p>
+      <div class="hero-links">
+        <a href="../" class="btn"><i class="fas fa-house"></i> DuplexAct-Bench</a>
+        <a href="https://github.com/Alita-xky/DuplexAct-Bench" class="btn btn-outline" target="_blank" rel="noopener"><i class="fab fa-github"></i> Code</a>
+        <a href="#examples" class="btn btn-outline"><i class="fas fa-headphones"></i> Trials</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="section" id="system">
+      <h2>Tested system</h2>
+      <dl class="sys-grid">
+        <dt>Service</dt><dd><code>qwen-audio-3.1-live</code> (DashScope realtime API, <code>wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.1-live</code>)</dd>
+        <dt>Session model</dt><dd><code>qwen-audio-4.0-realtime-preview</code>, as returned by the server in <code>session.updated</code> for all 29 sessions of this run</dd>
+        <dt>Session settings</dt><dd>turn detection <code>duplex</code>, voice <code>yunshu</code>, PCM16 in 16 kHz / out 24 kHz, system prompt “You are a helpful voice assistant. Respond naturally and concisely to the user's speech.” (profiles replace it in Pre-session trials)</dd>
+        <dt>Recorded</dt><dd>11 December 2026, 21:41–21:48 (UTC+8), one session per trial</dd>
+        <dt>Code</dt><dd><a href="https://github.com/Alita-xky/DuplexAct-Bench" target="_blank" rel="noopener">Alita-xky/DuplexAct-Bench</a> main; adapter <code>fd_benchmark/adapters/qwen_audio_live.py</code>, config <code>configs/qwen_audio_live.yaml</code> (<code>qwen_audio_live_bc_noidle.yaml</code> for Agent Backchannel)</dd>
+        <dt>Scoring</dt><dd>Agent speech by the benchmark energy rule; transcripts by Qwen3-ASR-0.6B; Content rubric by an LLM judge (Claude Opus 5.5 with the benchmark’s GPT-4o prompts) plus tone by AnyAudio-Judge-7B</dd>
+      </dl>
+    </section>
+
+    <section class="section" id="summary">
+      <h2>Summary</h2>
+      <div class="totals" id="totals"></div>
+      <div class="table-wrap">
+        <table class="verdict-table" id="verdict-table">
+          <thead><tr><th>Behavior</th><th>Condition</th><th>Lang</th><th>Timing</th><th>L (s)</th><th>Content (0–5)</th><th>BCR</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <ul class="read-list">
+        <li><strong>Timing</strong>: the behavior happened at the right time (the criterion of each behavior is in the paper and <a href="https://github.com/Alita-xky/DuplexAct-Bench/blob/main/docs/METRICS.md" target="_blank" rel="noopener">METRICS.md</a>). <strong>L</strong> is its latency; a failed trial gets the rest of the evaluation interval.</li>
+        <li><strong>Content</strong>: judge rubric 0–4 plus tone 0–1; it passes at 2.5. Active Silence has no Content.</li>
+        <li><strong>BCR</strong>: behaviorally correct, Timing and Content both pass.</li>
+      </ul>
+    </section>
+
+    <section class="section" id="examples">
+      <h2>Trials</h2>
+      <p class="section-lead">One box per trial. The profile or instruction sits above the user’s turn; Qwen’s response, with both sides mixed, sits underneath.</p>
+      <div id="examples-root"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>© 2026 DuplexAct-Bench · Keyue Xing, Wentao Ding, Mengmeng Wang, Wenming Tu, Zilong Zheng, Yipeng Kang</p>
+    <p class="footer-note">State Key Laboratory of General Artificial Intelligence, BIGAI · Peking University · X-LANCE Lab, Shanghai Jiao Tong University.</p>
+  </footer>
+  <script src="live.js?v=1"></script>
+</body>
+</html>
