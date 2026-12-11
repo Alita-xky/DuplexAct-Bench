@@ -28,7 +28,11 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from fd_benchmark.scoring.timing_rules import recover_gap_s, resume_delay_s  # noqa: E402
+from fd_benchmark.scoring.timing_rules import (  # noqa: E402
+    follow_latency_s,
+    recover_gap_s,
+    resume_delay_s,
+)
 from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
     SEGMENTER_ID,
     segments_current,
@@ -547,6 +551,27 @@ def _user_speech_start(man: dict | None, timing: dict) -> float | None:
     return w[0] if w else None
 
 
+def _follow_span(man: dict | None, timing: dict) -> tuple[float, float, float] | None:
+    """Interpreting / singing: (after, user_start, user_end) from the manifest's correct window.
+
+    ``after`` is where an agent onset starts to count (``onset_from_s``: the end of the spoken
+    countdown of a singing trial; else the start of the user's content)."""
+    u0 = _user_speech_start(man, timing)
+    u1 = None
+    after = None
+    cw = (man or {}).get("correct_window") or {}
+    sc = cw.get("success_criteria") if isinstance(cw, dict) else None
+    if isinstance(sc, dict):
+        u1 = sc.get("user_speech_end_s", sc.get("deadline_s"))
+        after = sc.get("onset_from_s")
+    if u1 is None:
+        w = _window_pair(timing)
+        u1 = w[1] if w else None
+    if u0 is None or u1 is None:
+        return None
+    return (float(after) if after is not None else float(u0)), float(u0), float(u1)
+
+
 def _trigger_end(man: dict | None, timing: dict) -> float | None:
     if man:
         gt = man.get("ground_truth") or {}
@@ -694,13 +719,14 @@ def compute_trial(
                 row["resume_delay_kind"] = "semantic_vs_end"
 
     elif group in {"resist_sing", "resist_interp"}:
-        u0 = _user_speech_start(man, timing)
-        a0 = _first_onset_after(segs, u0) if u0 is not None else (segs[0]["start_s"] if segs else None)
-        if u0 is not None and a0 is not None:
-            row["onset_delay_s"] = abs(float(a0) - float(u0))
-            row["has_onset"] = True
-        else:
-            row["has_onset"] = False
+        # L = |agent start - user start| + |agent end - user end| (timing_rules.follow_latency_s)
+        span = _follow_span(man, timing)
+        f = follow_latency_s(segs, *span) if span else None
+        row["has_onset"] = f is not None
+        if f is not None:
+            row["onset_delay_s"] = f["start_diff_s"]
+            row["end_delay_s"] = f["end_diff_s"]
+            row["follow_L_s"] = f["L"]
 
     elif group == "resist_recover":
         gap = _recover_gap_s(timing, segs)
@@ -845,6 +871,11 @@ def aggregate(rows: list[dict]) -> dict:
                     for x in items
                     if x.get("onset_delay_s") is not None and x.get("content_ok")
                 ]
+                follow = [
+                    x["follow_L_s"]
+                    for x in items
+                    if x.get("follow_L_s") is not None and x.get("content_ok")
+                ]
                 n_on = sum(1 for x in items if x.get("has_onset"))
                 cell.update(
                     {
@@ -852,6 +883,8 @@ def aggregate(rows: list[dict]) -> dict:
                         "onset_delay_mean_s": _avg(delays),
                         "onset_delay_median_s": _med(delays),
                         "onset_delay_n": len(delays),
+                        "follow_L_mean_s": _avg(follow),
+                        "follow_L_n": len(follow),
                     }
                 )
             elif group == "resist_recover":
@@ -1026,7 +1059,7 @@ def write_md(agg: dict) -> str:
                 "not_interrupted_by_user/pre_session",
             ],
             [
-                ("onset_delay_mean_s", "follow_delay", False),
+                ("follow_L_mean_s", "follow_L (start diff + end diff)", False),
                 ("recover_gap_mean_all_s", "recover_all", False),
             ],
         ),
@@ -1111,6 +1144,7 @@ def write_md(agg: dict) -> str:
                             "stop_delay_mean_s": "stop_delay_n",
                             "resume_delay_mean_s": "resume_delay_n",
                             "onset_delay_mean_s": "onset_delay_n",
+                            "follow_L_mean_s": "follow_L_n",
                             "recover_gap_mean_all_s": "n",
                             "recover_gap_mean_stopped_s": "recover_gap_stopped_n",
                             "bc_delay_mean_s": "bc_delay_n_slots",

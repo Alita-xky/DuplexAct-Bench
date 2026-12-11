@@ -207,7 +207,7 @@ def evaluate(
 
     if mode == "agent_onset_before_deadline":
         deadline = float(criteria.get("deadline_s") or windows[0][1])
-        after = criteria.get("user_speech_start_s")
+        after = criteria.get("onset_from_s", criteria.get("user_speech_start_s"))
         after_f = float(after) if after is not None else windows[0][0]
         ok = resist_follow(segs, after_f, deadline)
         details["deadline_s"] = deadline

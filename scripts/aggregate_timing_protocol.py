@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import aggregate_delay_metrics as adm  # noqa: E402
 
+from fd_benchmark.scoring.timing_rules import follow_latency_s  # noqa: E402
+
 RESULTS = ROOT / "results"
 DATA = ROOT / "data"
 ANNOT = ROOT / "annotations"
@@ -445,26 +447,16 @@ def eval_resist(
         else:
             success = bool(acoustic) and _content_ok(scores)
 
-        u0 = adm._user_speech_start(man, timing)
-        onset_delay = None
-        has_onset = False
-        if delay_row and delay_row.get("has_onset") and delay_row.get("onset_delay_s") is not None:
-            onset_delay = float(delay_row["onset_delay_s"])
-            has_onset = True
-        else:
-            segs = adm._segs(timing, trial_dir, scores)
-            a0 = adm._first_onset_after(segs, u0) if u0 is not None and segs else None
-            if u0 is not None and a0 is not None:
-                has_onset = True
-                onset_delay = abs(float(a0) - float(u0))
-
-        t_ref = float(u0) if u0 is not None else None
+        # L = |agent start - user start| + |agent end - user end| (timing_rules.follow_latency_s);
+        # a failed trial gets the rest of the evaluation interval from where onsets start to count
+        span = adm._follow_span(man, timing)
+        segs = adm._segs(timing, trial_dir, scores)
+        f = follow_latency_s(segs, *span, t_end=T_end) if span and segs else None
+        t_ref = span[0] if span else None
         L = None
         if t_ref is not None and T_end is not None:
-            if success and has_onset and onset_delay is not None:
-                L = float(onset_delay)
-            else:
-                L = max(0.0, float(T_end) - float(t_ref))
+            fail_L = max(0.0, float(T_end) - float(t_ref))
+            L = min(float(f["L"]), fail_L) if (success and f is not None) else fail_L
 
         return {
             "success": success,
@@ -476,7 +468,8 @@ def eval_resist(
             "content_score": content,
             "acoustic_pass": acoustic,
             "subtype": "follow",
-            "latency_mode": "follow_or_fail_to_Tend",
+            "latency_mode": "start_diff_plus_end_diff_or_fail_to_Tend",
+            "follow": f,
         }
 
     # recover

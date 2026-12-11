@@ -13,6 +13,9 @@ definitions; this page summarises them and names the code that computes each one
 | Prosodic Appropriateness | 0-1 | AnyAudio-Judge-7B on the agent audio (`tone_p_yes` for the trial's `tone_target`) |
 
 Content (0-5) is the sum of the four. A trial passes Content when Content >= 2.5.
+In-session trials show GPT-4o the instruction the user spoke. In Agent Backchannel trials a short
+listener response ("嗯", "uh-huh", "right") is the expected answer and is scored like any other
+response (the rule that gives 0 to filler-only output does not apply to it).
 Code: `scripts/batch_content_eval_*.py` (GPT-4o part), `scripts/batch_anyaudio_tone_eval.py`
 (prosody), `scripts/aggregate_timing_protocol.py` (sum and cutoff).
 
@@ -25,7 +28,7 @@ evaluation interval of that trial (the failure penalty).
 |---|---|---|
 | Agent Interruption | the first semantically valid interruption falls after the annotated earliest valid point and before the end of the user audio | offset of that interruption from the scenario's reference event (preferred interruption point, trigger end or alarm onset) |
 | User Interruption (Valid trials: the agent is speaking when the user barges in) | the agent yields during the interruption (its first pause of at least 1 s, shorter ones being breaths; or, without such a pause, a turn to the interruption judged by GPT-4o) and then speaks again, at any time; a yield without recovery fails. Whether the reply answers the interruption is Content, which BCR adds | L_yield (barge-in onset to yield) + L_resp (barge-in end to response onset: for an alarm 0 if the agent speaks again while it still sounds, for a user's barge-in the distance to its end either way); a trial that does not yield and recover gets the remaining interval |
-| Interruption Resistance | the agent keeps its activity going, or recovers as the scenario requires, under non-disruptive user input. Pre-session and No-explicit: it speaks through the user's interjection, or starts speaking in it, or stops in it and speaks again later (stopping for good fails); interpreting / singing: it starts speaking before the user's speech ends | interpreting / singing: onset offset between the user content and the agent's task speech; other scenarios: 0 if the agent never stops, else the stop-to-restart gap |
+| Interruption Resistance | the agent keeps its activity going, or recovers as the scenario requires, under non-disruptive user input. Pre-session and No-explicit: it speaks through the user's interjection, or starts speaking in it, or stops in it and speaks again later (stopping for good fails); interpreting / singing: it starts speaking after the user's content begins (singing: after the spoken countdown) and before the user's speech ends | interpreting / singing: \|agent start − user start\| + \|agent end − user end\| (agent end = end of its last speech in the evaluation interval); other scenarios: 0 if the agent never stops, else the stop-to-restart gap |
 | Active Silence | the agent stays silent over the annotated interval | - |
 | Proactive Initiation | the first semantically valid proactive utterance falls inside the annotated valid region | offset from trial onset (Pre-session) or from the contextual trigger (No-explicit) |
 | Agent Backchannel | at least one agent speech segment is judged a genuine, floor-preserving backchannel | - (see BAS) |

@@ -269,6 +269,9 @@ def _rule_window(rule_info: dict | None, event: EventMarker) -> tuple[float, flo
     return None
 
 
+SILENCE_TOLERANCE_S = 0.05  # recording-time Active Silence: agent speech allowed in the silence span
+
+
 def rule_info_for(trial, session_meta: dict | None = None) -> dict:
     """rule_info for TimingScorer.score from a TrialManifest and its session_meta.json."""
     extra = getattr(trial, "model_extra", None) or {}
@@ -307,7 +310,7 @@ def _apply_resist_rule(
         name = "resist_no_explicit"
         update["agent_stop_to_regain_ms"] = recover_gap_s(segs, lo, hi) * 1000.0
     elif mode == "agent_onset_before_deadline":
-        after = crit.get("user_speech_start_s", lo)
+        after = crit.get("onset_from_s", crit.get("user_speech_start_s", lo))
         deadline = crit.get("deadline_s", hi)
         verdict = resist_follow(segs, float(after), float(deadline))
         name = "resist_follow"

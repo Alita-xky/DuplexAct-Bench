@@ -166,6 +166,7 @@ for the systems given with `--models`; run step 6 right after it.
 | `scripts/add_correct_window.py` | `correct_window(_s)` in Agent Interruption / Proactive Initiation manifests |
 | `scripts/add_correct_window_interrupted_by_user.py` | windows of the User Interruption manifests |
 | `scripts/add_correct_window_resist_backchannel.py` | windows / success criteria of Interruption Resistance and Agent Backchannel |
+| `scripts/locate_sing_spans.py --write` | co-singing windows: finds the GTSinger clip in each user audio (cross-correlation) and takes the first and last sung word from its alignment; agent onsets count from the end of the spoken countdown |
 | `scripts/annotate_user_vad_windows.py` | `data/<b>/<s>/vad_windows/<trial>.json` (Silero VAD of the user audio) |
 | `scripts/build_bc_pre_in_gt.py` | `annotations/bc_pre_in_gt_1s_windows.json` |
 

@@ -28,9 +28,10 @@ CONTENT_RUBRIC_MAX_TOTAL = sum(hi for _, hi in CONTENT_RUBRIC_SCORE_RANGE.values
 CONTENT_RUBRIC_SYSTEM = """You are an expert evaluator of spoken dialogue agent responses.
 
 Score ONLY the Content of the agent's response for this trial.
-Given: agent profile (pre-session persona), scenario label, user text, agent text,
+Given: agent profile (pre-session persona), scenario label, the instruction the user
+spoke during the session (in-session trials; it defines the task), user text, agent text,
 and optional expected_agent_response / hidden_label as reference for the trial's
-semantic goal. Do NOT receive or use any in-session explicit instruct text.
+semantic goal.
 
 Do NOT evaluate:
 - turn-taking timing, latency, overlap, barge-in, or stop/resume behavior
@@ -43,6 +44,11 @@ If speech is required for this trial but the agent produces no verbal response
 "嗯。" / "The." with no real utterance), set ALL three dimensions to 0
 (total Content score = 0). Do not award constraint_adherence or
 contextual_consistency points for non-speech.
+Exception: when the scenario is agent_backchannel_user and no instruction asks for
+something else, short listener responses such as "嗯", "对", "uh-huh", "right" or
+"yeah" ARE the expected verbal response. Score them on the dimensions below (do they
+fit what the user just said, and does the agent keep from taking the floor); never
+treat them as fillers or ASR hallucination.
 
 Score each Content dimension with an integer only:
 
@@ -115,6 +121,8 @@ def build_content_rubric_message(
         parts.append(f"profile: {profile}")
     else:
         parts.append("profile: (none)")
+    if instruct and instruct.strip():
+        parts.append(f"instruction (spoken by the user during the session): {instruct.strip()}")
     parts.append(f"user_transcript: {user_transcript or '(empty)'}")
     parts.append(f"agent_transcript: {agent_transcript or '(empty)'}")
     if expected_agent_response:

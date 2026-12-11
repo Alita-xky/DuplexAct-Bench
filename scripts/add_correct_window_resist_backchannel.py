@@ -176,6 +176,20 @@ def derive_resist(root: Path, trial_path: Path, subset: str, d: dict) -> dict:
         }
 
     if "sing" in subset:
+        located = d.get("correct_window") or {}
+        if located.get("source") == "locate_sing_spans.py":
+            # exact span from scripts/locate_sing_spans.py (GTSinger clip found in the user audio)
+            sc = located["success_criteria"]
+            return {
+                "status": "ok",
+                "rule": located["rule"],
+                "correct_window_s": [sc["onset_from_s"], sc["deadline_s"]],
+                "correct_windows": [{"start_s": sc["onset_from_s"], "end_s": sc["deadline_s"],
+                                     "label": "user_sing_span"}],
+                "success_criteria": sc,
+                "source": "locate_sing_spans.py",
+            }
+        # fallback heuristic (run scripts/locate_sing_spans.py --write for the exact span)
         dur = _wav_duration(root, d)
         # prefer last vad end as singing end; start from 0 (or first gap after instruct if available)
         vad = _vad_windows(root, trial_path)

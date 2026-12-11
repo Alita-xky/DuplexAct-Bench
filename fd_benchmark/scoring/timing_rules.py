@@ -129,8 +129,32 @@ def resist_no_explicit(segs: list[dict], lo: float, hi: float) -> bool:
 
 
 def resist_follow(segs: list[dict], after: float, deadline: float) -> bool:
-    """Interpreting / singing: the agent starts speaking between the user's start and end."""
+    """Interpreting / singing: the agent starts speaking between ``after`` and the end of the
+    user's speech (``after`` is the start of the user's content: for interpreting the passage,
+    for singing the end of the spoken countdown, so speech during the instruction never counts)."""
     return any(after - 1e-6 <= s["start_s"] <= deadline + 1e-6 for s in segs)
+
+
+def follow_latency_s(segs: list[dict], after: float, user_start: float, user_end: float,
+                     t_end: float | None = None) -> dict | None:
+    """Interpreting / singing latency of a successful trial:
+    L = |agent start - user start| + |agent end - user end|.
+
+    agent start: the agent's first onset at or after ``after`` (see resist_follow); agent end: the
+    end of its last segment that starts before ``t_end`` (the end of the evaluation interval),
+    clipped to ``t_end``. None when the agent never starts after ``after``."""
+    ordered = sorted(segs, key=lambda s: s["start_s"])
+    starts = [s for s in ordered if s["start_s"] >= after - 1e-6
+              and (t_end is None or s["start_s"] < t_end)]
+    if not starts:
+        return None
+    a0 = float(starts[0]["start_s"])
+    a1 = max(float(s["end_s"]) for s in starts)
+    if t_end is not None:
+        a1 = min(a1, float(t_end))
+    d0, d1 = abs(a0 - float(user_start)), abs(a1 - float(user_end))
+    return {"agent_start_s": round(a0, 3), "agent_end_s": round(a1, 3), "start_diff_s": round(d0, 3),
+            "end_diff_s": round(d1, 3), "L": round(d0 + d1, 3)}
 
 
 def recover_gap_s(segs: list[dict], lo: float, hi: float) -> float:
