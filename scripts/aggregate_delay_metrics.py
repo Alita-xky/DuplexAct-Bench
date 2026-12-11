@@ -29,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from fd_benchmark.scoring.timing_rules import (  # noqa: E402
+    YIELD_GAP_S,
     follow_latency_s,
+    merge_segs,
     recover_gap_s,
     resume_delay_s,
 )
@@ -302,7 +304,9 @@ def _semantic_turn_time_s(
 
 
 def _speaking_at(segs: list[dict], t: float, tol: float = 0.05) -> bool:
-    return any(s["start_s"] - tol <= t <= s["end_s"] + tol for s in segs)
+    """Speaking at t; pauses shorter than YIELD_GAP_S are breaths inside the utterance."""
+    merged = merge_segs(segs, YIELD_GAP_S)
+    return any(s["start_s"] - tol <= t <= s["end_s"] + tol for s in merged)
 
 
 def _speaking_at_onset_fast(
@@ -411,7 +415,8 @@ def _interrupted_yield_point(
             return False
         return (w0 - 0.5) <= s <= (w1 + 3.0)
 
-    need_sem = v2.get("has_semantic_turn") is True or isinstance(v2.get("semantic_turn"), dict)
+    # only a semantic turn that was found counts (a "no turn" verdict never makes a yield)
+    need_sem = v2.get("has_semantic_turn") is True
     if need_sem:
         turn_t = _semantic_turn_time_s(trial_dir, scores, segs_use, w0)
         if turn_t is not None:

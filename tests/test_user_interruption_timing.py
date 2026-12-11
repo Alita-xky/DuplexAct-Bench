@@ -29,7 +29,9 @@ def judge(agent, content=4.0, turn_s=None, window=WINDOW, d=D, category="unrelat
     scores = {"timing": {"correct_window_eval": {"windows": [window], "segmenter": SEGMENTER_ID,
                                                  "agent_segments_energy_vad": segs}},
               "content": {"score": content}, "anyaudio_tone": {"tone_p_yes": 0.8}}
-    if turn_s is not None:
+    if turn_s is False:  # the judge found no turn to the interruption
+        scores["content_interrupted_meta"] = {"semantic_turn_gpt": {"has_turn": False}}
+    elif turn_s is not None:
         scores["content_interrupted_meta"] = {"semantic_turn_gpt": {"has_turn": True, "time_s": turn_s}}
     scores["custom_success_v2"] = v2.eval_interrupted(td, {"correct_window_s": window}, scores, {}, segs)
     row = adm.compute_trial("m", "interrupted_by_user", category, td, scores)
@@ -68,6 +70,14 @@ class UserInterruptionTimingTest(unittest.TestCase):
     def test_a_breath_is_not_a_yield(self):
         # 0.6 s breath at 10.4, real stop at 11.8, answer at 14: 1.8 s + 1.0 s
         self.assertEqual(judge([(5, 10.4), (11.0, 11.8), (14, 25)]), (True, 2.8, True))
+
+    def test_breaths_and_no_turn_fail_with_the_full_penalty(self):
+        # only breaths (0.4 s) during the barge-in and the judge found no turn: no yield at all
+        self.assertEqual(judge([(5, 10.4), (10.8, 12.5), (12.9, 25)], turn_s=False), (False, 21.0, False))
+
+    def test_a_breath_at_the_onset_keeps_the_trial_valid(self):
+        # the user barges in during a 0.5 s breath between two sentences
+        self.assertEqual(judge([(5, 9.8), (10.3, 11), (14, 25)]), (True, 2.0, True))
 
     def test_alarm_any_recovery_after_the_first_stop(self):
         alarm = dict(window=[10.0, 20.0], d=20.0, category="ambient")
