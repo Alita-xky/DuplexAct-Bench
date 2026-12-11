@@ -52,7 +52,6 @@ MODELS = [
 ]
 
 from fd_benchmark.scoring.timing_rules import (  # noqa: E402
-    GAP_S,
     YIELD_GAP_S,
     overlap,
     resist_pre_session,

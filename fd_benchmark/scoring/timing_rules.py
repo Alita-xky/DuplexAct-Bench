@@ -12,6 +12,10 @@ GAP_S = 0.5  # a pause at least this long is a real stop; shorter ones are bridg
 YIELD_GAP_S = 1.0  # User Interruption: a yield needs a pause this long (shorter = a breath)
 STOP_TAIL_S = 0.35  # a stop may fall this long after the end of the barge-in window
 OVERLAP_MIN_S = 0.05  # overlap with a window that counts as speaking in it
+# Agent Interruption: continuous agent speech this long is an interruption. The recorder cuts the
+# user at that point (fd_benchmark/recording.py) and scoring counts only such speech as the
+# interruption, so a shorter sound neither stops the user nor passes the trial.
+SUSTAINED_SPEECH_S = 0.5
 
 
 def overlap(a0: float, a1: float, b0: float, b1: float) -> float:
@@ -76,6 +80,58 @@ def user_interruption(segs: list[dict], lo: float, hi: float, *, min_gap: float 
             return result("clear_stop", s["end_s"], nxt["start_s"])
         brief = (s["end_s"], nxt["start_s"])
     return result("brief_pause_only", *brief)
+
+
+def sustained_onset(segs: list[dict], t: float, *, min_s: float = SUSTAINED_SPEECH_S,
+                    until: float | None = None) -> float | None:
+    """Agent Interruption: the first time at or after ``t`` from which the agent speaks
+    continuously for ``min_s`` (segments follow the agent-speech rule, so pauses up to 150 ms are
+    already bridged; a segment that began before ``t`` counts from ``t``). None if there is no
+    such speech, or if its ``min_s`` would only be complete after ``until``."""
+    for s in sorted(segs, key=lambda x: x["start_s"]):
+        if s["end_s"] <= t:
+            continue
+        a = max(float(s["start_s"]), float(t))
+        if float(s["end_s"]) - a >= min_s - 1e-9:
+            if until is not None and a + min_s > float(until) + 1e-9:
+                return None
+            return round(a, 3)
+    return None
+
+
+# Agent Interruption conditions in which the recorder stops the user's audio as soon as the agent
+# has spoken SUSTAINED_SPEECH_S (fd_benchmark/recording.py); No-explicit trials play the user
+# audio to the end.
+USER_CUT_CONDITIONS = ("pre_session", "in_session")
+
+
+def user_cut_condition(condition: str | None) -> bool:
+    """Agent Interruption: True for Pre-session / In-session (condition_type or result folder,
+    with or without the _en suffix)."""
+    c = str(condition or "")
+    return (c[:-3] if c.endswith("_en") else c) in USER_CUT_CONDITIONS
+
+
+def interruption_onset(segs: list[dict], t_sem: float, *, user_cut: bool,
+                       until: float | None = None) -> float | None:
+    """Agent Interruption: when the interruption starts, given the semantically valid onset t_sem.
+
+    No-explicit: the first SUSTAINED_SPEECH_S of continuous speech at or after t_sem.
+    Pre-/In-session (user_cut): the user stops at the agent's first such speech, so that speech is
+    the interruption. It counts when t_sem falls in it (the judge found it to carry the
+    interruption); its start is the interruption time. If the agent spoke that long earlier (a
+    0.6 s "mm-hm"), the user had already stopped and there is no interruption. None if none, or if
+    its SUSTAINED_SPEECH_S is complete only after ``until``."""
+    t = sustained_onset(segs, t_sem, until=until)
+    if t is None or not user_cut:
+        return t
+    first = sustained_onset(segs, 0.0)
+    run = next((s for s in segs if abs(float(s["start_s"]) - first) < 2e-3), None) if first is not None else None
+    if run is None or not (first - 1e-6 <= t < float(run["end_s"])):
+        return None
+    if until is not None and first + SUSTAINED_SPEECH_S > float(until) + 1e-9:
+        return None
+    return first
 
 
 def resume_delay_s(resume_s: float, barge_in_end_s: float, *, alarm: bool = False) -> float:

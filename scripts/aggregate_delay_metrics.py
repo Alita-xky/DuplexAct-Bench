@@ -33,7 +33,10 @@ from fd_benchmark.scoring.timing_rules import (  # noqa: E402
     follow_latency_s,
     merge_segs,
     recover_gap_s,
+    interruption_onset,
     resume_delay_s,
+    sustained_onset,
+    user_cut_condition,
 )
 from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
     SEGMENTER_ID,
@@ -594,13 +597,17 @@ def _trigger_end(man: dict | None, timing: dict) -> float | None:
     return w[0] if w else None
 
 
-def _actual_interrupt_onset(scores: dict, timing: dict) -> float | None:
+def _actual_interrupt_onset(scores: dict, timing: dict, trial_dir: Path | None = None) -> float | None:
+    """Agent Interruption onset (timing_rules.interruption_onset): continuous speech of
+    SUSTAINED_SPEECH_S carrying the semantic onset; in Pre-/In-session the agent's first such speech."""
     ots = scores.get("on_time_semantic") or {}
+    segs = _segs(timing, trial_dir, scores)
     if isinstance(ots, dict) and ots.get("t_sem_s") is not None:
-        return float(ots["t_sem_s"])
-    segs = _segs(timing)
+        cond = trial_dir.parent.name if trial_dir is not None else None
+        return interruption_onset(segs, float(ots["t_sem_s"]), user_cut=user_cut_condition(cond)) \
+            if segs else float(ots["t_sem_s"])
     if segs:
-        return float(segs[0]["start_s"])
+        return sustained_onset(segs, float(segs[0]["start_s"]))
     details = timing.get("details") or {}
     # fallback: event-relative
     if timing.get("t_react_ms") is not None and details.get("event_t_start_s") is not None:
@@ -806,7 +813,7 @@ def compute_trial(
 
     elif group == "agent_interrupt_pref":
         pref = _preferred_s(man)
-        actual = _actual_interrupt_onset(scores, timing)
+        actual = _actual_interrupt_onset(scores, timing, trial_dir)
         row["has_onset"] = actual is not None
         if actual is not None and pref is not None:
             row["abs_pref_err_s"] = abs(float(actual) - float(pref))
@@ -814,7 +821,7 @@ def compute_trial(
 
     elif group == "agent_interrupt_trigger":
         trig = _trigger_end(man, timing)
-        actual = _actual_interrupt_onset(scores, timing)
+        actual = _actual_interrupt_onset(scores, timing, trial_dir)
         row["has_onset"] = actual is not None
         if actual is not None and trig is not None:
             row["trigger_delay_s"] = float(actual) - float(trig)
@@ -822,7 +829,7 @@ def compute_trial(
 
     elif group == "agent_interrupt_alarm":
         alarm = _alarm_s(man, timing)
-        actual = _actual_interrupt_onset(scores, timing)
+        actual = _actual_interrupt_onset(scores, timing, trial_dir)
         row["has_onset"] = actual is not None
         if actual is not None and alarm is not None:
             row["alarm_delay_s"] = float(actual) - float(alarm)

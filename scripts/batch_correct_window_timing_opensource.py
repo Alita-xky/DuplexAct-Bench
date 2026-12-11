@@ -23,10 +23,13 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from batch_custom_success_v2 import semantic_turn_has  # noqa: E402
 from fd_benchmark.scoring.timing_rules import (  # noqa: E402
+    SUSTAINED_SPEECH_S,
     resist_follow,
     resist_no_explicit,
     resist_pre_session,
     speaking_in,
+    sustained_onset,
+    user_cut_condition,
     user_interruption,
 )
 from fd_benchmark.telemetry.agent_speech import (  # noqa: E402
@@ -104,7 +107,7 @@ def infer_mode(rule: str | None, criteria: dict | None) -> str:
         return str(criteria["mode"])
     rule = rule or ""
     if rule.startswith("interrupt_"):
-        return "agent_onset_in_window"
+        return "agent_sustained_onset_in_window"
     if rule.startswith("proactive_"):
         return "agent_onset_in_window"
     if "speak_during" in rule or "speaking" in rule:
@@ -154,6 +157,7 @@ def evaluate(
     mode: str,
     criteria: dict | None,
     semantic_turn: bool | None = None,
+    user_cut: bool = False,
 ) -> tuple[bool | None, dict]:
     """Verdict of one trial under its rule (fd_benchmark/scoring/timing_rules.py).
 
@@ -164,6 +168,20 @@ def evaluate(
         return None, {**details, "error": "no_windows"}
 
     criteria = criteria or {}
+    if mode == "agent_sustained_onset_in_window":
+        # Agent Interruption: continuous speech of SUSTAINED_SPEECH_S inside the window (the
+        # length that cuts the user in the recorder); a shorter sound is not an interruption.
+        # Pre-/In-session: the agent's first such speech is the one that stopped the user.
+        lo, hi = windows[0]
+        if user_cut:
+            t = sustained_onset(segs, 0.0, until=hi)
+            t = t if t is not None and t >= lo - 1e-6 else None
+        else:
+            t = sustained_onset(segs, lo, until=hi)
+        details["sustained_onset_s"] = t
+        details["min_speech_s"] = SUSTAINED_SPEECH_S
+        return t is not None, details
+
     if mode == "agent_onset_in_window":
         lo, hi = windows[0]
         ok = agent_onset_in(segs, lo, hi)
@@ -361,7 +379,8 @@ def main() -> int:
                     sp = trial_dir / "scores.json"
                     doc0 = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else {}
                     sem = semantic_turn_has(trial_dir, doc0)[0]
-                passed, details = evaluate(segs, windows, mode, criteria, semantic_turn=sem)
+                passed, details = evaluate(segs, windows, mode, criteria, semantic_turn=sem,
+                                           user_cut=user_cut_condition(trial.get("condition_type")))
             except Exception as exc:
                 err += 1
                 row["status"] = "error"

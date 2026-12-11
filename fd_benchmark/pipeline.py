@@ -10,6 +10,7 @@ import yaml
 
 from fd_benchmark.adapters.factory import build_adapter
 from fd_benchmark.recording import record_trial
+from fd_benchmark.scoring.timing_rules import SUSTAINED_SPEECH_S
 from fd_benchmark.scoring.content import build_content_judge
 from fd_benchmark.scoring.prosody import EmotionEvaluator
 from fd_benchmark.scoring.semantic_turn_judge import (
@@ -172,7 +173,7 @@ class EvaluationPipeline:
                     session_cfg.get("user_cutoff_after_agent_s", 0.0)
                 ),
                 user_cutoff_min_agent_speech_s=float(
-                    session_cfg.get("user_cutoff_min_agent_speech_s", 1.0)
+                    session_cfg.get("user_cutoff_min_agent_speech_s", SUSTAINED_SPEECH_S)
                 ),
                 agent_speech_energy_threshold=float(
                     session_cfg.get("agent_speech_energy_threshold", 800.0)

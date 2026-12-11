@@ -11,6 +11,7 @@ import numpy as np
 import soundfile as sf
 
 from fd_benchmark.adapters.base import DuplexModelAdapter
+from fd_benchmark.scoring.timing_rules import SUSTAINED_SPEECH_S, user_cut_condition
 from fd_benchmark.telemetry.agent_speech import ENERGY_THRESHOLD, FRAME_MS, MAX_GAP_MS
 from fd_benchmark.types import AudioChunk, TrialManifest
 
@@ -141,16 +142,15 @@ def _uses_agent_cutoff(trial: TrialManifest, mode: str) -> bool:
     """Cutoff+noise applies to interrupt_user pre_session / in_session."""
     if mode != "interrupt_user_cutoff":
         return False
-    ct = str(trial.condition_type or "")
-    return ct in {"pre_session", "in_session"}
+    return user_cut_condition(str(trial.condition_type or ""))
 
 
 class _SustainedAgentSpeech:
     """Length of the agent's current speech run on the session clock.
 
     Uses the benchmark's agent-speech rule (30 ms frames, RMS >= 400, pauses up to
-    150 ms bridged), so "the agent has been speaking for 1 s" means the same thing
-    here as in scoring.
+    150 ms bridged), so "the agent has been speaking for 0.5 s" means the same thing
+    here as in scoring (timing_rules.sustained_onset).
     """
 
     def __init__(self) -> None:
@@ -381,7 +381,7 @@ async def record_trial(
     realtime_factor: float = 1.0,
     tail_wait_s: float = 12.0,
     user_cutoff_after_agent_s: float = 0.0,
-    user_cutoff_min_agent_speech_s: float = 1.0,
+    user_cutoff_min_agent_speech_s: float = SUSTAINED_SPEECH_S,
     agent_speech_energy_threshold: float = 800.0,
     filler_noise_std: float = DEFAULT_FILLER_NOISE_STD,
     agent_silence_hang_s: float = 2.5,
@@ -404,8 +404,8 @@ async def record_trial(
     - Agent output chunks are re-stamped to the feeder session clock so
       user_input / agent_output / mixture share one timeline for all adapters.
     - Agent Interruption (pre-/in-session): once the agent has been speaking
-      continuously for ``user_cutoff_min_agent_speech_s`` (default 1 s; short
-      sounds such as "mm" do not count), the rest of the user audio is replaced by
+      continuously for ``user_cutoff_min_agent_speech_s`` (default 0.5 s, the same length
+      scoring requires of an interruption; shorter sounds do not count), the rest of the user audio is replaced by
       low noise, ``user_cutoff_after_agent_s`` later (default 0): the user yields.
     """
     trial_dir.mkdir(parents=True, exist_ok=True)

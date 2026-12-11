@@ -35,7 +35,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import aggregate_delay_metrics as adm  # noqa: E402
 
-from fd_benchmark.scoring.timing_rules import follow_latency_s  # noqa: E402
+from fd_benchmark.scoring.timing_rules import (  # noqa: E402
+    SUSTAINED_SPEECH_S,
+    follow_latency_s,
+    interruption_onset,
+    user_cut_condition,
+)
 
 RESULTS = ROOT / "results"
 DATA = ROOT / "data"
@@ -264,18 +269,27 @@ def eval_interrupt_user(
     timing: dict,
     category: str,
     D: float | None,
+    trial_dir: Path | None = None,
 ) -> dict[str, Any]:
+    """Agent Interruption. An interruption is continuous agent speech of SUSTAINED_SPEECH_S, the
+    length at which the recorder stops the user (timing_rules.interruption_onset): in Pre-/In-session
+    the agent's first such speech, which must carry the semantically valid onset t_sem (step 4a);
+    in No-explicit the first such speech from t_sem. Success: it starts at or after the earliest
+    valid point and its SUSTAINED_SPEECH_S is complete before the user audio ends (D).
+    L = |interruption - reference point|."""
     t_sem, qual = _semantic_onset(scores)
     earliest = _earliest(man, scores, timing)
     t_ref = _interrupt_ref(man, timing, category)
-    success = False
-    if qual and t_sem is not None and earliest is not None and D is not None:
-        success = float(earliest) - 1e-6 <= float(t_sem) <= float(D) + 1e-6
+    t_int = None
+    if qual and t_sem is not None and D is not None:
+        t_int = interruption_onset(adm._segs(timing, trial_dir, scores), float(t_sem),
+                                   user_cut=user_cut_condition(category), until=float(D))
+    success = bool(t_int is not None and earliest is not None and float(earliest) - 1e-6 <= t_int)
 
     L = None
     if t_ref is not None and D is not None:
-        if success and t_sem is not None:
-            L = abs(float(t_sem) - float(t_ref))
+        if success:
+            L = abs(float(t_int) - float(t_ref))
         else:
             L = max(0.0, float(D) - float(t_ref))
 
@@ -287,6 +301,8 @@ def eval_interrupt_user(
         "t_ref": t_ref,
         "t_earliest": earliest,
         "t_sem_s": t_sem,
+        "t_interrupt_s": t_int,
+        "min_speech_s": SUSTAINED_SPEECH_S,
         "semantic_qualified": qual,
         "latency_mode": "success_abs_ref" if success else "fail_D_minus_ref",
     }
@@ -610,7 +626,8 @@ def collect_rows() -> list[dict[str, Any]]:
             }
             if scenario == "interrupt_user":
                 m = eval_interrupt_user(
-                    scores=scores, man=man, timing=timing, category=category, D=D
+                    scores=scores, man=man, timing=timing, category=category, D=D,
+                    trial_dir=trial_dir,
                 )
                 rows.append({**base, **m})
             elif scenario == "proactive_initiate":
