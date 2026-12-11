@@ -134,6 +134,31 @@ def interruption_onset(segs: list[dict], t_sem: float, *, user_cut: bool,
     return first
 
 
+BC_CLAUSE_GAP_S = 0.3  # Agent Backchannel: pauses inside one user clause are shorter than this
+
+
+def backchannel_windows(slots: list[list[float]], user_segs: list[dict], audio_end_s: float) -> list[list[float]]:
+    """In-session Agent Backchannel: the window of each expected slot runs from the end of the
+    user's cue clause (the clause the slot follows) to the end of the user's next clause, or to the
+    end of the user audio when the cue is the last clause. ``user_segs`` is the user's speech
+    (agent-speech rule on the user audio); ``slots`` are the annotated [start, end] slots."""
+    clauses = merge_segs(user_segs, BC_CLAUSE_GAP_S)
+    out = []
+    for lo, _hi in slots:
+        before = [c for c in clauses if c["end_s"] <= lo + 1e-6]
+        start = before[-1]["end_s"] if before else float(lo)
+        nxt = next((c for c in clauses if c["start_s"] >= lo - 1e-6), None)
+        out.append([round(start, 3), round(nxt["end_s"] if nxt else float(audio_end_s), 3)])
+    return out
+
+
+def backchannel_slots_hit(bc_starts: list[float], windows: list[list[float]]) -> tuple[bool, list[bool]]:
+    """In-session Agent Backchannel timing: a window is hit when a judged backchannel starts in it;
+    the trial passes when more than half of its windows are hit."""
+    hits = [any(lo - 1e-6 <= t <= hi + 1e-6 for t in bc_starts) for lo, hi in windows]
+    return bool(hits) and sum(hits) * 2 > len(hits), hits
+
+
 def resume_delay_s(resume_s: float, barge_in_end_s: float, *, alarm: bool = False) -> float:
     """Response delay of a recovery, measured from the end of the barge-in.
 

@@ -253,12 +253,9 @@ def _acoustic_pass(scores: dict, timing: dict) -> bool | None:
     if isinstance(v2, dict) and "pass" in v2:
         return bool(v2.get("pass"))
     cwe = timing.get("correct_window_eval") or {}
-    if "pass" in cwe:
+    if "pass" in cwe and cwe.get("pass") is not None:
         return bool(cwe.get("pass"))
-    if "success" in timing:
-        return bool(timing.get("success"))
-    if "timing_pass" in timing:
-        return bool(timing.get("timing_pass"))
+    # no verdict from steps 3d / 5c: missing (the recording-time timing fields are not a verdict)
     return None
 
 

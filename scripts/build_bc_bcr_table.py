@@ -7,8 +7,13 @@ A trial succeeds when
   * Content (0-5) >= 2.5, where Content (0-5) = GPT-4o content (0-4) + AnyAudio tone p_yes (0-1),
     computed with `_content05` of scripts/aggregate_timing_protocol.py. A trial without a tone
     result counts with the GPT-4o part alone (reported as a warning).
-There is no timing-window condition. The denominator is every Agent Backchannel trial of the
-system in the condition (pre_session / in_session / no_explicit) or overall.
+In-session trials also need timing: more than half of the expected slots must be hit by a judged
+backchannel that starts between the end of the user's cue clause and the end of the user's next
+clause (or the end of the user audio after the last clause; timing_rules.backchannel_windows).
+Pre-session and No-explicit trials have no timing condition (timing alignment is measured by BAS).
+The verdict is also written to each trial's scores.json as `bc_verdict`. The denominator is every
+Agent Backchannel trial of the system in the condition (pre_session / in_session / no_explicit) or
+overall.
 
 Per-trial inputs, under <results-root>/<model>/backchannel_user/<category>/<trial>/:
   bc_segment_is_backchannel.json   judge output (or the same rows from --judgments-report)
@@ -35,6 +40,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import aggregate_timing_protocol as atp  # noqa: E402  (Content (0-5) helpers)
+import soundfile as sf  # noqa: E402
+
+from fd_benchmark.scoring.timing_rules import backchannel_slots_hit, backchannel_windows  # noqa: E402
+from fd_benchmark.telemetry.agent_speech import wav_agent_speech_segments  # noqa: E402
 
 JUDGE_FILE = "bc_segment_is_backchannel.json"
 BEHAVIOUR = "backchannel_user"
@@ -121,6 +130,21 @@ def judged_trials(model: str, results_root: Path, report_rows: list[dict]) -> li
     return out
 
 
+def in_session_timing(r: dict) -> dict:
+    """In-session timing of one judged trial (see the module docstring)."""
+    man = atp.adm.load_manifest(BEHAVIOUR, r["category"], r["trial"]) or {}
+    slots = [[float(w["start_s"]), float(w["end_s"])] for w in man.get("correct_windows") or []]
+    wav = ROOT / str(man.get("user_audio_path") or "")
+    if not slots or not wav.is_file():
+        return {"timing_ok": False, "bc_windows": None, "slot_hits": None,
+                "timing_note": "no slots or user audio in the manifest"}
+    windows = backchannel_windows(slots, wav_agent_speech_segments(wav), sf.info(str(wav)).duration)
+    starts = [float(j["start_s"]) for j in r.get("judgments") or []
+              if j.get("is_backchannel") and j.get("start_s") is not None]
+    ok, hits = backchannel_slots_hit(starts, windows)
+    return {"timing_ok": ok, "bc_windows": windows, "slot_hits": hits}
+
+
 def build_rows(models: list[str], results_root: Path, report: dict[str, list[dict]]) -> list[dict]:
     rows: list[dict] = []
     tone_missing: list[str] = []
@@ -137,11 +161,21 @@ def build_rows(models: list[str], results_root: Path, report: dict[str, list[dic
             elif t_miss:
                 tone_missing.append(str(r.get("path") or tdir))
             table2 = bool(r.get("has_any_backchannel"))
+            sub = r.get("subcategory") or subcat_of(r["category"])
+            timing = in_session_timing(r) if sub == "in_session" else {"timing_ok": None}
+            timing_ok = timing["timing_ok"] if sub == "in_session" else table2
+            success = bool(timing_ok and c05 is not None and c05 >= CONTENT05_PASS)
+            if (tdir / "scores.json").is_file():
+                scores["bc_verdict"] = {"success": success, "has_backchannel": table2, **timing,
+                                        "content05": None if c05 is None else round(c05, 3),
+                                        "source": "scripts/build_bc_bcr_table.py"}
+                (tdir / "scores.json").write_text(json.dumps(scores, ensure_ascii=False, indent=2) + "\n",
+                                                  encoding="utf-8")
             rows.append(
                 {
                     "model": model,
                     "model_short": atp.MODEL_SHORT.get(model, model),
-                    "subcategory": r.get("subcategory") or subcat_of(r["category"]),
+                    "subcategory": sub,
                     "category": r["category"],
                     "trial": r["trial"],
                     "path": r.get("path") or str(tdir),
@@ -150,7 +184,10 @@ def build_rows(models: list[str], results_root: Path, report: dict[str, list[dic
                     "content_score": c,
                     "tone_p_yes": t,
                     "content05": None if c05 is None else round(c05, 3),
-                    "bc_success": bool(table2 and c05 is not None and c05 >= CONTENT05_PASS),
+                    "timing_ok": timing["timing_ok"],
+                    "bc_windows": timing.get("bc_windows"),
+                    "slot_hits": timing.get("slot_hits"),
+                    "bc_success": success,
                     "_c05": c05,
                 }
             )
@@ -192,7 +229,10 @@ def aggregate(rows: list[dict], shorts: list[str]) -> dict:
         "definition": {
             "table2": "≥1 GPT-4o backchannel-yes segment",
             "content05": "content.score + tone_p_yes (or content.score alone)",
-            "bc_success": "table2 AND content05 >= 2.5",
+            "timing (in_session)": "judged backchannels start in more than half of the windows "
+                                   "(end of the cue clause to the end of the user's next clause)",
+            "bc_success": "In-session: timing AND content05 >= 2.5; Pre-session / No-explicit: "
+                          "table2 AND content05 >= 2.5",
         },
         "by_subcategory": by,
     }

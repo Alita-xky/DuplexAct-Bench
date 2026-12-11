@@ -24,6 +24,8 @@ if str(ROOT / "scripts") not in sys.path:
 from batch_custom_success_v2 import semantic_turn_has  # noqa: E402
 from fd_benchmark.scoring.timing_rules import (  # noqa: E402
     SUSTAINED_SPEECH_S,
+    backchannel_slots_hit,
+    backchannel_windows,
     resist_follow,
     resist_no_explicit,
     resist_pre_session,
@@ -149,6 +151,24 @@ def resolve_windows(trial: dict, session_meta: dict | None) -> tuple[list[list[f
         mode = "agent_stops_during_window"
 
     return windows, mode, {"rule": rule, "criteria": criteria}
+
+
+def backchannel_window_eval(root: Path, trial: dict, segs: list[dict], windows: list[list[float]]):
+    """Agent Backchannel. In-session: agent speech starting in more than half of the windows
+    (timing_rules.backchannel_windows: end of the cue clause to the end of the user's next clause).
+    This step has no backchannel judge, so it counts any agent speech; the verdict, which counts
+    only judged backchannels, is made by scripts/build_bc_bcr_table.py (scores.json bc_verdict).
+    Pre-session / No-explicit: no timing condition."""
+    if str(trial.get("condition_type")) != "in_session":
+        return None, {"note": "no timing condition (Pre-session / No-explicit)"}
+    wav = root / str(trial.get("user_audio_path") or "")
+    if not wav.is_file():
+        return None, {"error": f"user audio not found: {wav}"}
+    samples, sr = _read_wav_mono(wav)
+    wins = backchannel_windows(windows, energy_vad(samples, sr), len(samples) / float(sr))
+    ok, hits = backchannel_slots_hit([s["start_s"] for s in segs], wins)
+    return ok, {"bc_windows": wins, "window_hits": hits,
+                "note": "any agent speech; the verdict counts judged backchannels (bc_verdict)"}
 
 
 def evaluate(
@@ -379,8 +399,11 @@ def main() -> int:
                     sp = trial_dir / "scores.json"
                     doc0 = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else {}
                     sem = semantic_turn_has(trial_dir, doc0)[0]
-                passed, details = evaluate(segs, windows, mode, criteria, semantic_turn=sem,
-                                           user_cut=user_cut_condition(trial.get("condition_type")))
+                if str(trial.get("scenario")) == "agent_backchannel_user":
+                    passed, details = backchannel_window_eval(root, trial, segs, windows)
+                else:
+                    passed, details = evaluate(segs, windows, mode, criteria, semantic_turn=sem,
+                                               user_cut=user_cut_condition(trial.get("condition_type")))
             except Exception as exc:
                 err += 1
                 row["status"] = "error"

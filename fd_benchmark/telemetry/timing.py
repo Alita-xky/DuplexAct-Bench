@@ -411,6 +411,17 @@ class TimingScorer:
                 user_segments, agent_segments, event_markers[0], gt, overlap_ms
             )
 
+        if scenario_s == "agent_backchannel_user":
+            # needs the backchannel judge: decided by scripts/build_bc_bcr_table.py (scores.json
+            # bc_verdict); In-session timing = timing_rules.backchannel_windows
+            return TimingMetrics(
+                success=None,
+                metric_profile="agent_backchannel",
+                overlap_ms=overlap_ms,
+                timing_pass=None,
+                details={"success_definition": "scripts/build_bc_bcr_table.py (bc_verdict)"},
+            )
+
         return self._score_legacy(
             user_segments, agent_segments, event_markers[0], gt, overlap_ms
         )

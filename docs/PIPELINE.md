@@ -47,6 +47,15 @@ Two local services are needed besides the GPT-4o API.
 Judge calls that fail (network, rate limit, unparsable answer) are retried and, if they still
 fail, recorded with an error and redone on the next run; they never count as a judged result.
 
+## Where the results are
+
+After the last step, `scripts/write_results.py` writes the results: `results/<model>/results.jsonl`
+(one record per trial: valid, Timing pass and L, Content parts and pass, BCR, the agent transcript,
+the times the verdict rests on, the rule, the code version), `results/<model>/summary.json` (per
+behaviour x condition) and the same record as `result.json` in each trial folder. They are rewritten
+on every run. `scores.json` is the pipeline's working file: it also holds intermediate and
+recording-time fields, so do not read verdicts from it.
+
 ## 1. Record
 
 | Step | Command | Inputs | Outputs |
@@ -115,7 +124,7 @@ Content (0-5) of a trial = GPT-4o content (0-4) + tone `p_yes` (0-1); it passes 
 | Step | Command | Outputs | Feeds |
 |---|---|---|---|
 | 7a backchannel judge | `python3 scripts/batch_bc_segment_is_backchannel.py --models M` (GPT-4o decides per agent speech segment whether it is a backchannel; In-session trials also see the spoken instruction; segments and transcripts come from step 5a, or are transcribed with the ASR server) | `bc_segment_is_backchannel.json` per trial | 7b, 7c |
-| 7b BCR | `python3 scripts/build_bc_bcr_table.py --models M` (success = at least one segment judged a backchannel AND Content (0-5) >= 2.5) | `annotations/bc_joint_table2_yes_and_content05.{json,md}`, `_details.jsonl` | **Table 2** Agent Backchannel |
+| 7b BCR | `python3 scripts/build_bc_bcr_table.py --models M` (success = at least one segment judged a backchannel AND Content (0-5) >= 2.5; In-session also needs the judged backchannels in more than half of the slot windows, see METRICS.md; writes `scores.json: bc_verdict`) | `annotations/bc_joint_table2_yes_and_content05.{json,md}`, `_details.jsonl` | **Table 2** Agent Backchannel |
 | 7c system maps | `python3 scripts/build_bas_inputs.py --models M` | `annotations/bc_agent_yes_1s_windows_all_subcats.{json,jsonl,md}` | 7d |
 | 7d BAS | `python3 scripts/compute_bas.py [--out DIR]` | `outputs/bas/bas_per_trial.csv`, `bas_by_model.csv`, `bas_summary.md` | **Table 3** BAS |
 
@@ -141,6 +150,7 @@ in `data/`):
 | 7 | `python3 scripts/batch_bc_segment_is_backchannel.py --models M` | `bc_segment_is_backchannel.json` in each Agent Backchannel trial | steps 8 and 9 |
 | 8 | `python3 scripts/build_bc_bcr_table.py --models M` | `annotations/bc_joint_table2_yes_and_content05.{json,md}`, `_details.jsonl` | **Table 2** Agent Backchannel BCR |
 | 9 | `python3 scripts/build_bas_inputs.py --models M`; `python3 scripts/compute_bas.py --out outputs/bas_M` | `annotations/bc_agent_yes_1s_windows_all_subcats.{json,jsonl,md}`; `bas_per_trial.csv`, `bas_by_model.csv` | **Table 3** BAS |
+| 10 | `python3 scripts/write_results.py --models M` | `results/M/results.jsonl` (one record per trial), `results/M/summary.json`, `result.json` in each trial folder | **the results**: final verdicts under the current rules only |
 
 What the table scripts compute:
 

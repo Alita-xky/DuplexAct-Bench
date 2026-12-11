@@ -115,7 +115,10 @@ handled and a lost connection fails the trial. Full guide: [docs/ADD_A_MODEL.md]
 Scoring runs over `results/` in batch steps: agent transcripts (ASR), GPT-4o content judge,
 AnyAudio-Judge-7B prosody, semantic onset, success rules, then aggregation into the paper's
 tables. [docs/PIPELINE.md](docs/PIPELINE.md) lists every step in order with its command, inputs
-and outputs. Requirements:
+and outputs. The last step, `python3 scripts/write_results.py --models <model>`, writes the
+results: `results/<model>/results.jsonl` (one record per trial with the final verdicts under the
+current rules) and `results/<model>/summary.json`; `scores.json` is the pipeline's working file.
+Requirements:
 
 * an OpenAI API key for GPT-4o (`configs/content_eval_openai.env.local`);
 * an ASR server with `POST /v1/audio/transcriptions` at `QWEN3_ASR_URL`: `scripts/start_qwen3_asr.sh`

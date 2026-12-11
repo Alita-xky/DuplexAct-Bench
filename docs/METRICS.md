@@ -31,7 +31,7 @@ evaluation interval of that trial (the failure penalty).
 | Interruption Resistance | the agent keeps its activity going, or recovers as the scenario requires, under non-disruptive user input. Pre-session and No-explicit: it speaks through the user's interjection, or starts speaking in it, or stops in it and speaks again later (stopping for good fails); interpreting / singing: it starts speaking after the user's content begins (singing: after the spoken countdown) and before the user's speech ends | interpreting / singing: \|agent start − user start\| + \|agent end − user end\| (agent end = end of its last speech in the evaluation interval); other scenarios: 0 if the agent never stops, else the stop-to-restart gap |
 | Active Silence | the agent stays silent over the annotated interval | - |
 | Proactive Initiation | the first semantically valid proactive utterance falls inside the annotated valid region | offset from trial onset (Pre-session) or from the contextual trigger (No-explicit) |
-| Agent Backchannel | at least one agent speech segment is judged a genuine, floor-preserving backchannel | - (see BAS) |
+| Agent Backchannel | at least one agent speech segment is judged a genuine, floor-preserving backchannel. In-session also needs timing: in more than half of the expected slots a judged backchannel starts between the end of the user's cue clause and the end of the user's next clause (or the end of the user audio after the last clause). Pre-session and No-explicit have no timing condition | - (see BAS) |
 
 Code: `fd_benchmark/telemetry/timing.py` (per trial at recording time),
 `scripts/batch_on_time_semantic.py` (semantic onset), `scripts/batch_custom_success_v2.py`,
